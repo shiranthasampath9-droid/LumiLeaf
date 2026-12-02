@@ -45,7 +45,10 @@ public class SuperAdminController {
         MODULE_PERMISSION_KEYS.put("QA", new String[]{
                 "QA_MASS_PRODUCTION_SET", "QA_GRADE_TRANSACTION", "QA_BLEND_BALANCE",
                 "QA_MAKE_BLENDING", "QA_GENERATE_QR", "QA_ACCESS_PRODUCTION_TAB",
-                "QA_EDIT_WEIGHING_RECORD", "QA_DELETE_WEIGHING_RECORD", "QA_BACKFILL_WEIGHING_RECORD"
+                "QA_EDIT_WEIGHING_RECORD", "QA_DELETE_WEIGHING_RECORD", "QA_BACKFILL_WEIGHING_RECORD",
+                "QA_EDIT_WITHERING_RECORD", "QA_DELETE_WITHERING_RECORD",
+                "QA_EDIT_ROLLING_RECORD", "QA_DELETE_ROLLING_RECORD",
+                "QA_EDIT_DRYING_RECORD", "QA_RESET_DRYING_RECORD"
         });
     }
 
@@ -163,7 +166,9 @@ public class SuperAdminController {
         }
 
         // Remember who the real Super Admin is, so exit-impersonation can restore them
-        session.setAttribute("realSuperAdminUsername", SUPERADMIN_USERNAME);
+        String currentUsername = (String) session.getAttribute("username");
+        session.setAttribute("realSuperAdminUsername",
+                (currentUsername != null && !currentUsername.isBlank()) ? currentUsername : SUPERADMIN_USERNAME);
 
         authenticateAs(targetAdmin, request, response, session);
         session.setAttribute("impersonating", true);
@@ -213,6 +218,7 @@ public class SuperAdminController {
         new HttpSessionSecurityContextRepository().saveContext(context, request, response);
 
         session.setAttribute("username", admin.getUsername());
-        session.setAttribute("role", admin.getRole());
+        String normalizedRole = admin.getRole() != null ? admin.getRole().trim().toUpperCase() : "USER";
+        session.setAttribute("role", normalizedRole);
     }
 }

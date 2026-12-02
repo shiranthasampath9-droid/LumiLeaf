@@ -43,7 +43,7 @@ public class RollingController {
         String username = (String) session.getAttribute("username");
         if (username == null) return "redirect:/login";
 
-        LocalDate selectedDate = (dateStr != null && !dateStr.isBlank()) ? LocalDate.parse(dateStr) : LocalDate.now();
+        LocalDate selectedDate = parseDateOrToday(dateStr);
         model.addAttribute("selectedDate", selectedDate.toString());
 
         List<String> officers = Arrays.asList("Vipula");
@@ -143,9 +143,26 @@ public class RollingController {
 
         String batchId = allParams.get("batchId");
         String dateStr = allParams.get("selectedDate");
-        LocalDate selectedDate = (dateStr != null && !dateStr.isBlank()) ? LocalDate.parse(dateStr) : LocalDate.now();
+        LocalDate selectedDate = parseDateOrToday(dateStr);
 
-        RollingPoint record = rollingRepo.findByBatchId(batchId).orElse(new RollingPoint());
+        if (batchId == null || batchId.isBlank()) {
+            ra.addFlashAttribute("error", "Please select a batch.");
+            return "redirect:/mobile/rolling_dashboard?date=" + selectedDate;
+        }
+
+        double weightIn = parseOrZero(allParams.get("beforeWeight"));
+        double d1 = parseOrZero(allParams.get("dhool1"));
+        double d2 = parseOrZero(allParams.get("dhool2"));
+        double d3 = parseOrZero(allParams.get("dhool3"));
+        double bb = parseOrZero(allParams.get("bigBulk"));
+        double totalOut = round(d1 + d2 + d3 + bb);
+
+        if (weightIn <= 0 || d1 < 0 || d2 < 0 || d3 < 0 || bb < 0 || totalOut <= 0 || totalOut > round(weightIn)) {
+            ra.addFlashAttribute("error", "Invalid rolling weights: output must be positive and cannot exceed weight in.");
+            return "redirect:/mobile/rolling_dashboard?date=" + selectedDate + "&error=output_exceeds_input";
+        }
+
+        RollingPoint record = rollingRepo.findFirstByBatchId(batchId).orElse(new RollingPoint());
 
         record.setEntryDate(LocalDate.now());
         record.setRollingDate(selectedDate);
@@ -158,11 +175,6 @@ public class RollingController {
         }
         record.setOfficerName(finalOfficer != null ? finalOfficer.trim() : "Unknown");
 
-        double weightIn = parseOrZero(allParams.get("beforeWeight"));
-        double d1 = parseOrZero(allParams.get("dhool1"));
-        double d2 = parseOrZero(allParams.get("dhool2"));
-        double d3 = parseOrZero(allParams.get("dhool3"));
-        double bb = parseOrZero(allParams.get("bigBulk"));
         // ADD THESE 2 LINES after line 132 (after setting processLoss):
         record.setRainfall(parseOrZero(allParams.get("rainfall")));
         record.setWeatherCondition(allParams.get("weatherCondition") != null ? allParams.get("weatherCondition").trim() : "N/A");
@@ -173,8 +185,7 @@ public class RollingController {
         record.setDhool3(round(d3));
         record.setBigBulk(round(bb));
 
-        double totalOut = d1 + d2 + d3 + bb;
-        record.setWeightOut(round(totalOut));
+        record.setWeightOut(totalOut);
         record.setProcessLoss(round(weightIn - totalOut));
 
         if (batchId != null && !batchId.isBlank()) {
@@ -216,14 +227,18 @@ public class RollingController {
             // Wire up productionId (raw gate ID) and the production lot number separately
             pb.setProductionId(trimmedBatchId);
             pb.setLotNumber(record.getLotNumber());
-            pb.setProductionDate(LocalDate.now());
+            if (pb.getProductionDate() == null) {
+                pb.setProductionDate(LocalDate.now());
+            }
             pb.setRollingDate(selectedDate);
             pb.setDryingOfficer(record.getOfficerName());
             pb.setDhool1(record.getDhool1());
             pb.setDhool2(record.getDhool2());
             pb.setDhool3(record.getDhool3());
             pb.setBigBulk(record.getBigBulk());
-            pb.setStatus("PENDING");
+            if (!"APPROVED".equals(pb.getStatus()) && !"CONSOLIDATED".equals(pb.getStatus())) {
+                pb.setStatus("PENDING");
+            }
             productionRepo.save(pb);
         }
 
@@ -248,10 +263,16 @@ public class RollingController {
         }
 
         String idStr = allParams.get("id");
-        String redirectDate = allParams.get("redirectDate");
+        String redirectDate = parseDateOrToday(allParams.get("redirectDate")).toString();
 
-        if (idStr != null) {
-            Long id = Long.parseLong(idStr);
+        if (idStr != null && !idStr.isBlank()) {
+            Long id;
+            try {
+                id = Long.parseLong(idStr.trim());
+            } catch (NumberFormatException e) {
+                ra.addFlashAttribute("error", "Invalid drying record ID.");
+                return "redirect:/mobile/rolling_dashboard?date=" + redirectDate;
+            }
             Optional<RollingPoint> opt = rollingRepo.findById(id);
             if (opt.isPresent()) {
                 RollingPoint record = opt.get();
@@ -259,6 +280,9 @@ public class RollingController {
                 String lotNumber = record.getLotNumber() != null ? record.getLotNumber().trim() : null;
                 String prodId = record.getBatchId() != null ? record.getBatchId().trim() : null;
                 LocalDate rollingDate = record.getRollingDate();
+                if (allParams.get("redirectDate") == null || allParams.get("redirectDate").isBlank()) {
+                    redirectDate = (rollingDate != null ? rollingDate : LocalDate.now()).toString();
+                }
 
                 ProductionBatch pb = null;
                 if (prodId != null && !prodId.isEmpty()) {
@@ -273,35 +297,46 @@ public class RollingController {
                     return "redirect:/mobile/rolling_dashboard?date=" + redirectDate;
                 }
 
+                double m1 = parseOrZero(allParams.get("m1"));
+                double m2 = parseOrZero(allParams.get("m2"));
+                double m3 = parseOrZero(allParams.get("m3"));
+                double mbb = parseOrZero(allParams.get("mbb"));
+                if (m1 < 0 || m1 > 100 || m2 < 0 || m2 > 100 || m3 < 0 || m3 > 100 || mbb < 0 || mbb > 100) {
+                    ra.addFlashAttribute("error", "Moisture values must be between 0% and 100%.");
+                    return "redirect:/mobile/rolling_dashboard?date=" + redirectDate + "&tab=drying";
+                }
+
+                double d1 = parseOrZero(allParams.get("d1"));
+                double d2 = parseOrZero(allParams.get("d2"));
+                double d3 = parseOrZero(allParams.get("d3"));
+                double bb = parseOrZero(allParams.get("bb"));
+                double rollingTotal = (record.getDhool1() != null ? record.getDhool1() : 0) +
+                        (record.getDhool2() != null ? record.getDhool2() : 0) +
+                        (record.getDhool3() != null ? record.getDhool3() : 0) +
+                        (record.getBigBulk() != null ? record.getBigBulk() : 0);
+                double drySum = round(d1 + d2 + d3 + bb);
+                if (d1 < 0 || d2 < 0 || d3 < 0 || bb < 0 || drySum > round(rollingTotal)) {
+                    ra.addFlashAttribute("error", "Dry output cannot be negative or exceed rolled total (" + round(rollingTotal) + " kg).");
+                    return "redirect:/mobile/rolling_dashboard?date=" + redirectDate + "&tab=drying";
+                }
+
                 boolean wasCompleted = record.isDryingCompleted();
 
                 record.setInletTemperature(parseOrZero(allParams.get("inletTemp")));
                 record.setOutletTemperature(parseOrZero(allParams.get("outletTemp")));
 
-                double m1 = parseOrZero(allParams.get("m1"));
-                double m2 = parseOrZero(allParams.get("m2"));
-                double m3 = parseOrZero(allParams.get("m3"));
-                double mbb = parseOrZero(allParams.get("mbb"));
                 record.setMoistureD1(round(m1));
                 record.setMoistureD2(round(m2));
                 record.setMoistureD3(round(m3));
                 record.setMoistureBB(round(mbb));
                 record.setMoistureContent(round((m1 + m2 + m3 + mbb) / 4.0));
 
-                double d1 = parseOrZero(allParams.get("d1"));
-                double d2 = parseOrZero(allParams.get("d2"));
-                double d3 = parseOrZero(allParams.get("d3"));
-                double bb = parseOrZero(allParams.get("bb"));
                 record.setDryD1(round(d1));
                 record.setDryD2(round(d2));
                 record.setDryD3(round(d3));
                 record.setDryBigBulk(round(bb));
 
-                double rollingTotal = (record.getDhool1() != null ? record.getDhool1() : 0) +
-                        (record.getDhool2() != null ? record.getDhool2() : 0) +
-                        (record.getDhool3() != null ? record.getDhool3() : 0) +
-                        (record.getBigBulk() != null ? record.getBigBulk() : 0);
-                record.setDryLoss(round(rollingTotal - (d1 + d2 + d3 + bb)));
+                record.setDryLoss(round(rollingTotal - drySum));
                 record.setDryingCompleted(true);
                 rollingRepo.save(record);
 
@@ -318,6 +353,11 @@ public class RollingController {
                     pb.setLotNumber(lotNumber);
                     pb.setProductionDate(LocalDate.now());
                     pb.setRollingDate(rollingDate);
+                    pb.setDryingOfficer(record.getOfficerName());
+                    pb.setDhool1(record.getDhool1());
+                    pb.setDhool2(record.getDhool2());
+                    pb.setDhool3(record.getDhool3());
+                    pb.setBigBulk(record.getBigBulk());
                 }
                 pb.setInletTemperature(record.getInletTemperature());
                 pb.setOutletTemperature(record.getOutletTemperature());
@@ -338,6 +378,17 @@ public class RollingController {
 
         return "redirect:/mobile/rolling_dashboard?date=" + redirectDate + "&success_drying";
     }
+    private LocalDate parseDateOrToday(String raw) {
+        if (raw == null || raw.isBlank() || "null".equalsIgnoreCase(raw.trim())) {
+            return LocalDate.now();
+        }
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (Exception e) {
+            return LocalDate.now();
+        }
+    }
+
     private double parseOrZero(String s) {
         try {
             return (s == null || s.isBlank()) ? 0.0 : Double.parseDouble(s.trim());

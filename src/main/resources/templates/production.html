@@ -2,6 +2,8 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
+    <meta name="_csrf" th:content="${_csrf.token}"/>
+    <meta name="_csrf_parameter" th:content="${_csrf.parameterName}"/>
     <title>Production Center | LumiLeaf</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
@@ -387,6 +389,16 @@
                     noteInput.name = 'note';
                     noteInput.value = result.value;
 
+                    const csrfToken = document.querySelector('meta[name="_csrf"]')?.content;
+                    const csrfParam = document.querySelector('meta[name="_csrf_parameter"]')?.content;
+                    if (csrfParam && csrfToken) {
+                        const csrfInput = document.createElement('input');
+                        csrfInput.type = 'hidden';
+                        csrfInput.name = csrfParam;
+                        csrfInput.value = csrfToken;
+                        form.appendChild(csrfInput);
+                    }
+
                     form.appendChild(idInput);
                     form.appendChild(noteInput);
                     document.body.appendChild(form);
@@ -432,42 +444,38 @@
             { header: 'Green Leaf Arrived Date', width: 22 },
             { header: 'Rolling Date', width: 15 },
             { header: 'Lot #', width: 18 },
-            { header: 'Leaf', width: 10 }, { header: 'Actual', width: 12 },
-            { header: 'OP1', width: 8 }, { header: 'OPA', width: 8 }, { header: 'BOP1', width: 8 },
-            { header: 'PEKOE', width: 8 }, { header: 'BOP', width: 8 }, { header: 'BOPF', width: 8 },
-            { header: 'EB', width: 8 }, { header: 'FFSP', width: 8 }, { header: 'FFEXS', width: 8 },
-            { header: 'DUST', width: 8 }, { header: 'BM', width: 8 }, { header: 'BP', width: 8 },
-            { header: 'Refuse', width: 8 }, { header: 'Rejection Note', width: 40 }
+            { header: 'Leaf', width: 12 },
+            { header: 'Actual', width: 12 },
+            { header: 'Rejection Note', width: 40 }
         ];
 
         worksheet.getRow(1).font = { bold: true };
 
         const rows = document.querySelectorAll('#productionTable tbody tr');
-        let totals = new Array(20).fill(0);
+        let totalLeaf = 0;
+        let totalActual = 0;
 
         rows.forEach(row => {
             if (row.style.display !== "none") {
                 const isRejected = row.classList.contains('table-danger');
+                const leafVal = parseFloat(row.cells[4]?.innerText) || 0.0;
+                const actualVal = parseFloat(row.cells[5]?.innerText) || 0.0;
+                const rejectNote = row.querySelector('.excel-note-col')?.innerText || '';
 
-                const rowData = [];
-                rowData.push(isRejected ? 'REJECTED' : 'ACCEPTED');
-                rowData.push(row.cells[1].innerText); // Green Leaf Arrived Date
-                rowData.push(row.cells[2].innerText); // Rolling Date
-                rowData.push(row.querySelector('.lot-badge').innerText); // Lot #
-
-                for (let i = 4; i <= 18; i++) {
-                    let val = 0;
-                    const cellInput = row.cells[i].querySelector('input');
-                    if (cellInput) {
-                        val = parseFloat(cellInput.value) || 0.0;
-                    } else {
-                        val = parseFloat(row.cells[i].innerText) || 0.0;
-                    }
-                    rowData.push(val);
-                    if (!isRejected) totals[i] += val;
+                if (!isRejected) {
+                    totalLeaf += leafVal;
+                    totalActual += actualVal;
                 }
 
-                rowData.push(row.querySelector('.excel-note-col').innerText);
+                const rowData = [
+                    isRejected ? 'REJECTED' : 'ACCEPTED',
+                    row.cells[1]?.innerText || '',
+                    row.cells[2]?.innerText || '',
+                    row.querySelector('.lot-badge')?.innerText || '',
+                    leafVal,
+                    actualVal,
+                    rejectNote
+                ];
                 const excelRow = worksheet.addRow(rowData);
 
                 if (isRejected) {
@@ -479,12 +487,7 @@
             }
         });
 
-        const totalRowData = ['TOTAL (Accepted Only)', '', '', '', ''];
-        for(let i = 4; i <= 18; i++) {
-            totalRowData.push(totals[i]);
-        }
-
-        const totalRow = worksheet.addRow(totalRowData);
+        const totalRow = worksheet.addRow(['TOTAL (Accepted Only)', '', '', '', totalLeaf, totalActual, '']);
         totalRow.font = { bold: true };
 
         const buffer = await workbook.xlsx.writeBuffer();

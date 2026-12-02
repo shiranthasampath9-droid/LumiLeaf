@@ -70,11 +70,10 @@ public class SecurityConfig {
                                 response.sendRedirect("/mobile/withering_dashboard");
                             } else if ("admin3".equals(username)) {
                                 response.sendRedirect("/mobile/rolling_dashboard");
-                            } else if (role.contains("QA") || "admin".equals(username)) {
-                                response.sendRedirect("/qa_dashboard");
-                            } else if ("Superadmin".equals(username)) {
+                            } else if (role.contains("SUPERADMIN") || "Superadmin".equalsIgnoreCase(username)) {
                                 response.sendRedirect("/superadmin");
                             } else if (role.contains("QA") || "admin".equals(username)) {
+                                response.sendRedirect("/qa_dashboard");
                             } else {
                                 response.sendRedirect("/login?error=unknown_type");
                             }

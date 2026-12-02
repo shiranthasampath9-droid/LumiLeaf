@@ -152,7 +152,6 @@ public class MobileWaitingController {
         // latest date across ALL records also means it naturally resets once a later date's
         // (e.g. tomorrow's) records start coming in.
         Optional<LocalDate> latestDate = allRecords.stream()
-                .filter(r -> r.getStatus() == null || "PENDING".equals(r.getStatus()))
                 .map(WaitingPoint::getDate)
                 .filter(d -> d != null)
                 .max(Comparator.naturalOrder());
@@ -479,6 +478,7 @@ public class MobileWaitingController {
                 ra.addFlashAttribute("errorMessage", "Supplier " + id + " already exists.");
                 return "redirect:/mobile/waiting_dashboard";
             }
+            s.setName(name.trim());
             s.setSection(section.trim());
             supplierRepo.save(s);
         } else {
