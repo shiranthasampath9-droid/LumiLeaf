@@ -2,6 +2,7 @@ package com.lumileaf.lumi.controller;
 
 import com.lumileaf.lumi.model.Supplier;
 import com.lumileaf.lumi.repository.SupplierRepository;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
@@ -65,7 +66,8 @@ public class SupplierPageController {
     }
 
     @GetMapping("/supplier")
-    public String supplierPage(Model model) {
+    public String supplierPage(HttpSession session, Model model) {
+        if (session.getAttribute("username") == null) return "redirect:/login";
         List<Supplier> allSuppliers = supplierRepository.findAll();
 
         List<Supplier> activeSuppliers = allSuppliers.stream()
@@ -103,13 +105,15 @@ public class SupplierPageController {
 
     @PostMapping("/api/supplier/{supplierId}/upload-photo")
     @ResponseBody
-    public ResponseEntity<?> uploadFarmerPhoto(@PathVariable String supplierId, @RequestParam("file") MultipartFile file) {
+    public ResponseEntity<?> uploadFarmerPhoto(@PathVariable String supplierId, @RequestParam("file") MultipartFile file, HttpSession session) {
+        if (session.getAttribute("username") == null) return ResponseEntity.status(401).body(Map.of("success", false, "message", "Unauthorized"));
         return handlePhotoUpload(supplierId, file, false);
     }
 
     @PostMapping("/api/supplier/{supplierId}/upload-land-photo")
     @ResponseBody
-    public ResponseEntity<?> uploadLandPhoto(@PathVariable String supplierId, @RequestParam("file") MultipartFile file) {
+    public ResponseEntity<?> uploadLandPhoto(@PathVariable String supplierId, @RequestParam("file") MultipartFile file, HttpSession session) {
+        if (session.getAttribute("username") == null) return ResponseEntity.status(401).body(Map.of("success", false, "message", "Unauthorized"));
         return handlePhotoUpload(supplierId, file, true);
     }
 
@@ -155,13 +159,14 @@ public class SupplierPageController {
             supplierRepository.save(s);
 
             return ResponseEntity.ok(Map.of("success", true, "url", generateSasUrl(publicPath)));
-        } catch (IOException e) {
+        } catch (Exception e) {
             return ResponseEntity.internalServerError().body(Map.of("success", false, "message", "Upload failed: " + e.getMessage()));
         }
     }
 
     @PostMapping("/supplier/save")
-    public String saveSupplier(@ModelAttribute Supplier supplier) {
+    public String saveSupplier(@ModelAttribute Supplier supplier, HttpSession session) {
+        if (session.getAttribute("username") == null) return "redirect:/login";
         Optional<Supplier> existingSupplier = supplierRepository.findBySupplierId(supplier.getSupplierId());
 
         if (existingSupplier.isPresent()) {
@@ -189,7 +194,8 @@ public class SupplierPageController {
 
     // --- NEW FEATURE: CSV FILE UPLOAD LOGIC ---
     @PostMapping("/supplier/upload")
-    public String uploadCSV(@RequestParam("file") MultipartFile file, Model model) {
+    public String uploadCSV(@RequestParam("file") MultipartFile file, HttpSession session, Model model) {
+        if (session.getAttribute("username") == null) return "redirect:/login";
         if (file.isEmpty()) {
             return "redirect:/supplier?error=empty_file";
         }
@@ -248,7 +254,8 @@ public class SupplierPageController {
     }
 
     @GetMapping("/supplier/delete/{id}")
-    public String deleteSupplier(@PathVariable Long id) {
+    public String deleteSupplier(@PathVariable Long id, HttpSession session) {
+        if (session.getAttribute("username") == null) return "redirect:/login";
         Supplier supplier = supplierRepository.findById(id).orElse(null);
         if (supplier != null) {
             supplier.setStatus("DELETED");

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8"/>
+    <title th:text="${title}">Stock Balance Report</title>
+    <style>
+        body { font-family: Arial, sans-serif; color: #1e293b; font-size: 12px; margin: 24px; }
+        h1 { color: #1b4332; font-size: 18px; margin-bottom: 4px; }
+        .meta { color: #475569; margin-bottom: 16px; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+        th { background-color: #f1f5f9; font-weight: bold; }
+        .num { text-align: right; }
+    </style>
+</head>
+<body>
+<h1 th:text="${title}">ORGANICS STOCK BALANCE REPORT</h1>
+<div class="meta">
+    <div><strong>Lot Number:</strong> <span th:text="${lot.lotNumber}">-</span></div>
+    <div><strong>Created Date:</strong> <span th:text="${lot.createdDate}">-</span></div>
+    <div><strong>Status:</strong> <span th:text="${lot.status}">-</span></div>
+</div>
+
+<table>
+    <thead>
+    <tr>
+        <th>Grade</th>
+        <th class="num">Quantity (KG)</th>
+    </tr>
+    </thead>
+    <tbody>
+    <tr><td>OP1</td><td class="num" th:text="${lot.op1 ?: 0.0}">0.0</td></tr>
+    <tr><td>OPA</td><td class="num" th:text="${lot.opa ?: 0.0}">0.0</td></tr>
+    <tr><td>BOP1</td><td class="num" th:text="${lot.bop1 ?: 0.0}">0.0</td></tr>
+    <tr><td>PEKOE</td><td class="num" th:text="${lot.pekoe ?: 0.0}">0.0</td></tr>
+    <tr><td>BOP</td><td class="num" th:text="${lot.bop ?: 0.0}">0.0</td></tr>
+    <tr><td>BOPF</td><td class="num" th:text="${lot.bopf ?: 0.0}">0.0</td></tr>
+    <tr><td>EB</td><td class="num" th:text="${lot.eb ?: 0.0}">0.0</td></tr>
+    <tr><td>FFSP</td><td class="num" th:text="${lot.ffsp ?: 0.0}">0.0</td></tr>
+    <tr><td>FFEXS</td><td class="num" th:text="${lot.ffexs ?: 0.0}">0.0</td></tr>
+    <tr><td>BOP1A</td><td class="num" th:text="${lot.bop1A ?: 0.0}">0.0</td></tr>
+    <tr><td>DUST</td><td class="num" th:text="${lot.dust ?: 0.0}">0.0</td></tr>
+    <tr><td>BM</td><td class="num" th:text="${lot.bm ?: 0.0}">0.0</td></tr>
+    <tr><td>BP</td><td class="num" th:text="${lot.bp ?: 0.0}">0.0</td></tr>
+    <tr><td>REFUSE</td><td class="num" th:text="${lot.refusedTea ?: 0.0}">0.0</td></tr>
+    <tr><th>Total</th><th class="num" th:text="${lot.total ?: 0.0}">0.0</th></tr>
+    </tbody>
+</table>
+</body>
+</html>

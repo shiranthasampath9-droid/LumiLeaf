@@ -36,6 +36,9 @@ import org.springframework.beans.factory.annotation.Value;
 import com.lumileaf.lumi.model.Admin;
 import com.lumileaf.lumi.repository.AdminRepository;
 import com.lumileaf.lumi.service.PermissionService;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.util.UriUtils;
+import java.nio.charset.StandardCharsets;
 
 
 @Controller
@@ -103,14 +106,19 @@ public class ProductionController {
 
     @GetMapping("/api/stock/view-pdf/{id}")
     @ResponseBody
-    public ResponseEntity<Resource> viewPdf(@PathVariable Long id) {
-        StockProduction lot = stockProductionRepo.findById(id).orElseThrow();
-
-        if (lot.getPdfReportPath() == null || lot.getPdfReportPath().isEmpty()) {
+    public ResponseEntity<Resource> viewPdf(@PathVariable Long id, HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).build();
+        }
+        StockProduction lot = stockProductionRepo.findById(id).orElse(null);
+        if (lot == null || lot.getPdfReportPath() == null || lot.getPdfReportPath().isEmpty()) {
             return ResponseEntity.notFound().build();
         }
 
         Path path = Paths.get(lot.getPdfReportPath());
+        if (!Files.exists(path)) {
+            return ResponseEntity.notFound().build();
+        }
         Resource resource = new FileSystemResource(path.toFile());
 
         return ResponseEntity.ok()
@@ -130,7 +138,8 @@ public class ProductionController {
             HttpSession session, Model model) {
 
         String username = (String) session.getAttribute("username");
-        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (username == null) return "redirect:/login";
+        Admin admin = adminRepo.findByUsername(username);
         if ("QA".equals(session.getAttribute("role"))
                 && (admin == null || !permissionService.hasPermission(admin, "QA_ACCESS_PRODUCTION_TAB"))) {
             return "redirect:/qa_dashboard?error=no_production_access";
@@ -145,18 +154,22 @@ public class ProductionController {
 
         for (ProductionBatch batch : allBatches) {
             if (batch.getLotNumber() != null) {
+                boolean needsUpdate = false;
 
-                // 1. Fetch Rolling Date dynamically
-                Optional<RollingPoint> rpOpt = rollingPointRepo.findFirstByBatchId(batch.getLotNumber());
+                // 1. Fetch Rolling Date dynamically (prefer productionId which matches RollingPoint.batchId)
+                String rpLookupKey = (batch.getProductionId() != null && !batch.getProductionId().isBlank())
+                        ? batch.getProductionId().trim()
+                        : batch.getLotNumber();
+                Optional<RollingPoint> rpOpt = rollingPointRepo.findFirstByBatchId(rpLookupKey);
                 if (rpOpt.isPresent()) {
-                    if (rpOpt.get().getRollingDate() != null) {
-                        batch.setRollingDate(rpOpt.get().getRollingDate());
-                    } else {
-                        batch.setRollingDate(rpOpt.get().getEntryDate());
+                    LocalDate resolvedRollingDate = rpOpt.get().getRollingDate() != null
+                            ? rpOpt.get().getRollingDate()
+                            : rpOpt.get().getEntryDate();
+                    if (resolvedRollingDate != null && !resolvedRollingDate.equals(batch.getRollingDate())) {
+                        batch.setRollingDate(resolvedRollingDate);
+                        needsUpdate = true;
                     }
                 }
-
-                boolean needsUpdate = false;
 
                 // ── FIX (ProductionController #4, replaces old FIX #14): The old code derived
                 // a "normalizedBatchId" from batch.getLotNumber() (the PRODUCTION lot number,
@@ -216,7 +229,7 @@ public class ProductionController {
 
                     totalGateWeight = roundToTwoDecimals(totalGateWeight);
 
-                    if (totalGateWeight > 0) {
+                    if (totalGateWeight > 0 && (batch.getGreenLeavesQty() == null || batch.getGreenLeavesQty() <= 0)) {
                         batch.setGreenLeavesQty(totalGateWeight);
                         batch.setEstimatedMadeTea(roundToTwoDecimals(totalGateWeight * 0.215));
                         needsUpdate = true;
@@ -244,15 +257,34 @@ public class ProductionController {
 
     @PostMapping("/api/stock/upload-pdf/{id}")
     @ResponseBody
-    public ResponseEntity<?> uploadPdf(@PathVariable Long id, @RequestParam("file") MultipartFile file) {
+    public ResponseEntity<?> uploadPdf(@PathVariable Long id, @RequestParam("file") MultipartFile file, HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).body(Map.of("success", false, "message", "Unauthorized"));
+        }
         try {
-            StockProduction lot = stockProductionRepo.findById(id).orElseThrow();
+            StockProduction lot = stockProductionRepo.findById(id).orElse(null);
+            if (lot == null) {
+                return ResponseEntity.status(404).body(Map.of("success", false, "message", "Lot not found"));
+            }
+            if (file.isEmpty()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Uploaded file is empty"));
+            }
+            String rawName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "report.pdf";
+            String safeName = Paths.get(rawName).getFileName().toString().replaceAll("[^a-zA-Z0-9._-]", "_");
+            String contentType = file.getContentType();
+            if (!safeName.toLowerCase().endsWith(".pdf")
+                    && (contentType == null || !contentType.equalsIgnoreCase("application/pdf"))) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Only PDF files are allowed"));
+            }
 
-            Path uploadPath = Paths.get(UPLOAD_DIR);
+            Path uploadPath = Paths.get(UPLOAD_DIR).toAbsolutePath().normalize();
             if (!Files.exists(uploadPath)) Files.createDirectories(uploadPath);
 
-            String fileName = System.currentTimeMillis() + "_" + file.getOriginalFilename();
-            Path filePath = uploadPath.resolve(fileName);
+            String fileName = System.currentTimeMillis() + "_" + safeName;
+            Path filePath = uploadPath.resolve(fileName).normalize();
+            if (!filePath.startsWith(uploadPath)) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Invalid filename"));
+            }
             Files.copy(file.getInputStream(), filePath, StandardCopyOption.REPLACE_EXISTING);
 
             lot.setPdfReportPath(filePath.toString());
@@ -281,10 +313,18 @@ public class ProductionController {
     public String saveBatch(@ModelAttribute("newBatch") ProductionBatch batch, HttpSession session) {
         String role = (String) session.getAttribute("role");
         String username = (String) session.getAttribute("username");
+        if (username == null) return "redirect:/login";
 
-        ProductionBatch batchToSave = (batch.getId() != null)
-                ? productionRepo.findById(batch.getId()).orElse(new ProductionBatch())
-                : productionRepo.findByLotNumberAndRollingDate(batch.getLotNumber(), batch.getProductionDate()).orElse(new ProductionBatch());
+        ProductionBatch batchToSave;
+        if (batch.getId() != null) {
+            batchToSave = productionRepo.findById(batch.getId()).orElse(new ProductionBatch());
+        } else {
+            List<ProductionBatch> existingMatches = productionRepo.findAllByLotNumberAndRollingDate(
+                    batch.getLotNumber(), batch.getProductionDate());
+            batchToSave = (existingMatches != null && !existingMatches.isEmpty())
+                    ? existingMatches.get(0)
+                    : new ProductionBatch();
+        }
 
         batchToSave.setLotNumber(batch.getLotNumber());
 
@@ -345,7 +385,9 @@ public class ProductionController {
     @PostMapping("/qa/approve-drying")
     public String approveDryingRecord(@RequestParam("id") Long id,
                                       @RequestParam("humidity") Double humidity,
-                                      @RequestParam("status") String status) {
+                                      @RequestParam("status") String status,
+                                      HttpSession session) {
+        if (!"QA".equals(session.getAttribute("role"))) return "redirect:/login";
         ProductionBatch batch = productionRepo.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid batch ID: " + id));
 
@@ -360,26 +402,34 @@ public class ProductionController {
     @ResponseBody
     public ResponseEntity<?> updateBatchCellInlineCell(@RequestParam("id") Long id,
                                                        @RequestParam("field") String field,
-                                                       @RequestParam("value") Double value) {
+                                                       @RequestParam("value") Double value,
+                                                       HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).body(Map.of("success", false, "message", "Unauthorized"));
+        }
+        if (value == null || value < 0) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Value cannot be negative"));
+        }
+        double cleanVal = roundToTwoDecimals(value);
         try {
             ProductionBatch batch = productionRepo.findById(id)
                     .orElseThrow(() -> new IllegalArgumentException("Target Batch row not found"));
 
             switch (field.toUpperCase()) {
-                case "OP1":   batch.setOp1(value); break;
-                case "OPA":   batch.setOpa(value); break;
-                case "BOP1":  batch.setBop1(value); break;
-                case "PEKOE": batch.setPekoe(value); break;
-                case "BOP":   batch.setBop(value); break;
-                case "BOPF":  batch.setBopf(value); break;
-                case "EB":    batch.setEb(value); break;
-                case "FFSP":  batch.setFfsp(value); break;
-                case "FFEXS": batch.setFfexs(value); break;
-                case "BOP1A": batch.setBop1A(value); break;
-                case "DUST":  batch.setDust(value); break;
-                case "BM":    batch.setBm(value); break;
-                case "BP":    batch.setBp(value); break;
-                case "REFUSE": batch.setRefusedTea(value); break;
+                case "OP1":   batch.setOp1(cleanVal); break;
+                case "OPA":   batch.setOpa(cleanVal); break;
+                case "BOP1":  batch.setBop1(cleanVal); break;
+                case "PEKOE": batch.setPekoe(cleanVal); break;
+                case "BOP":   batch.setBop(cleanVal); break;
+                case "BOPF":  batch.setBopf(cleanVal); break;
+                case "EB":    batch.setEb(cleanVal); break;
+                case "FFSP":  batch.setFfsp(cleanVal); break;
+                case "FFEXS": batch.setFfexs(cleanVal); break;
+                case "BOP1A": batch.setBop1A(cleanVal); break;
+                case "DUST":  batch.setDust(cleanVal); break;
+                case "BM":    batch.setBm(cleanVal); break;
+                case "BP":    batch.setBp(cleanVal); break;
+                case "REFUSE": batch.setRefusedTea(cleanVal); break;
                 default: return ResponseEntity.badRequest().body("Unknown grade column mapping");
             }
 
@@ -408,10 +458,24 @@ public class ProductionController {
 
     @PostMapping("/api/production/consolidate")
     @ResponseBody
-    public ResponseEntity<?> consolidate(@RequestBody List<Long> ids) {
+    @Transactional
+    public ResponseEntity<?> consolidate(@RequestBody List<Long> ids, HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).body("Unauthorized");
+        }
         try {
             List<ProductionBatch> batches = productionRepo.findAllById(ids);
             if (batches.isEmpty()) return ResponseEntity.badRequest().body("No batches found");
+
+            List<String> invalidStatusLots = batches.stream()
+                    .filter(b -> "CONSOLIDATED".equals(b.getStatus()) || "REJECTED".equals(b.getStatus()))
+                    .map(ProductionBatch::getLotNumber)
+                    .collect(Collectors.toList());
+            if (!invalidStatusLots.isEmpty()) {
+                return ResponseEntity.badRequest().body(
+                        "Cannot send to Stock Production — batch(es) already consolidated or rejected: "
+                                + String.join(", ", invalidStatusLots));
+            }
 
             // ✅ FIX SET 2: Block consolidation if any selected batch is missing its
             // Actual Made Tea amount — Stock Production totals are keyed off it.
@@ -429,20 +493,16 @@ public class ProductionController {
             StockProduction lot = new StockProduction();
             lot.setCreatedDate(LocalDate.now());
 
-            // ── FIX (ProductionController #2): Stock lot number must EQUAL the production
-            // lot number(s) it was consolidated from — this is the hard traceability
-            // requirement (Stock Production lot → Production lot must match exactly).
-            // The old code discarded this StringBuilder and instead generated a synthetic
-            // "STOCK-<date>-<digits>" string, which never matched any ProductionBatch.lotNumber.
-            // Now: 1 batch (today's default use case) → lot.lotNumber is IDENTICAL to that
-            // batch's lot number. Multiple batches (future use case, once enabled) → joined
-            // with " + ", the same convention RollingController already uses for combined
-            // batch IDs, so traceability parsing stays consistent across the app.
             LinkedHashSet<String> distinctLotNumbers = new LinkedHashSet<>();
             for (ProductionBatch b : batches) {
                 distinctLotNumbers.add(b.getLotNumber());
             }
-            lot.setLotNumber(String.join(" + ", distinctLotNumbers));
+            String targetLotNumber = String.join(" + ", distinctLotNumbers);
+            if (stockProductionRepo.findByLotNumber(targetLotNumber).isPresent()) {
+                return ResponseEntity.badRequest().body(
+                        "Stock Production lot already exists for lot number: " + targetLotNumber);
+            }
+            lot.setLotNumber(targetLotNumber);
 
             double runningTotalActual = 0;
 
@@ -483,6 +543,7 @@ public class ProductionController {
             lot.setEb(roundToTwoDecimals(lot.getEb()));
             lot.setFfsp(roundToTwoDecimals(lot.getFfsp()));
             lot.setFfexs(roundToTwoDecimals(lot.getFfexs()));
+            lot.setBop1A(roundToTwoDecimals(lot.getBop1A()));
             lot.setDust(roundToTwoDecimals(lot.getDust()));
             lot.setBm(roundToTwoDecimals(lot.getBm()));
             lot.setBp(roundToTwoDecimals(lot.getBp()));
@@ -525,13 +586,15 @@ public class ProductionController {
     }
 
     @GetMapping("/production/delete/{id}")
-    public String deleteBatch(@PathVariable Long id) {
+    public String deleteBatch(@PathVariable Long id, HttpSession session) {
+        if (session.getAttribute("username") == null) return "redirect:/login";
         productionRepo.deleteById(id);
         return "redirect:/production?deleted";
     }
 
     @PostMapping("/production/reject")
-    public String rejectBatch(@RequestParam Long id, @RequestParam String note) {
+    public String rejectBatch(@RequestParam Long id, @RequestParam String note, HttpSession session) {
+        if (session.getAttribute("username") == null) return "redirect:/login";
         ProductionBatch batch = productionRepo.findById(id).orElseThrow();
         batch.setStatus("REJECTED");
         batch.setRejectNote(note);
@@ -553,7 +616,10 @@ public class ProductionController {
 
     @GetMapping("/stock-production/report/view/{id}")
     @ResponseBody
-    public ResponseEntity<byte[]> streamPdfReport(@PathVariable("id") Long id) {
+    public ResponseEntity<byte[]> streamPdfReport(@PathVariable("id") Long id, HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).build();
+        }
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
 
             StockProduction lot = stockProductionRepo.findById(id)
@@ -593,7 +659,8 @@ public class ProductionController {
             return "redirect:/blending?error=Invoice Not Found";
         }
 
-        String traceUrl = baseUrl + "/trace/invoice/" + invoiceNumber;
+        String encodedInvoice = UriUtils.encodePathSegment(invoiceNumber, StandardCharsets.UTF_8);
+        String traceUrl = baseUrl + "/trace/invoice/" + encodedInvoice;
         String qrCode = QRGenerator.generateQRBase64(traceUrl, 400, 400);
         model.addAttribute("qrCode", qrCode);
 
@@ -668,7 +735,11 @@ public class ProductionController {
                     List<ProductionBatch> resolvedSourceBatches = new ArrayList<>();
                     for (String sourceLot : stockLot.getLotNumber().split("\\s*\\+\\s*")) {
                         List<ProductionBatch> subs = productionRepo.findAllByLotNumber(sourceLot.trim());
-                        if (subs != null && !subs.isEmpty()) resolvedSourceBatches.addAll(subs);
+                        if (subs != null && !subs.isEmpty()) {
+                            subs.stream()
+                                    .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
+                                    .forEach(resolvedSourceBatches::add);
+                        }
                     }
                     List<FarmerContribution> lotContributions = contributionService.getLotContributionsByActualMadeTea(resolvedSourceBatches);
                     double lineQty = item.getQuantity() != null ? item.getQuantity() : 0.0;
@@ -848,7 +919,11 @@ public class ProductionController {
     @ResponseBody
     public ResponseEntity<?> updateStockStatus(@RequestParam Long id,
                                                @RequestParam String status,
-                                               @RequestParam(required = false) String remark) {
+                                               @RequestParam(required = false) String remark,
+                                               HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).body(Map.of("success", false, "message", "Unauthorized"));
+        }
         try {
             StockProduction lot = stockProductionRepo.findById(id)
                     .orElseThrow(() -> new IllegalArgumentException("Invalid lot ID: " + id));
@@ -906,7 +981,8 @@ public class ProductionController {
         }
     }
     @PostMapping("/stock-production/edit")
-    public String editStockProduction(@ModelAttribute StockProduction editedStock, RedirectAttributes ra) {
+    public String editStockProduction(@ModelAttribute StockProduction editedStock, HttpSession session, RedirectAttributes ra) {
+        if (session.getAttribute("username") == null) return "redirect:/login";
         StockProduction existing = stockProductionRepo.findById(editedStock.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Invalid stock ID: " + editedStock.getId()));
 
@@ -974,7 +1050,10 @@ public class ProductionController {
         if (session.getAttribute("username") == null) return "redirect:/login";
 
         String batchId = allParams.get("batchId");
-        ProductionBatch batchToSave = productionRepo.findByLotNumber(batchId).orElse(new ProductionBatch());
+        List<ProductionBatch> matches = productionRepo.findAllByLotNumber(batchId);
+        ProductionBatch batchToSave = (matches != null && !matches.isEmpty())
+                ? matches.stream().max(Comparator.comparing(p -> p.getId() != null ? p.getId() : 0L)).orElse(new ProductionBatch())
+                : new ProductionBatch();
 
         batchToSave.setLotNumber(batchId);
 
@@ -1011,10 +1090,10 @@ public class ProductionController {
         batchToSave.setDryingOfficer(finalOfficer != null ? finalOfficer.trim() : "Unknown");
 
         if (allParams.containsKey("temperature") && !allParams.get("temperature").isEmpty()) {
-            batchToSave.setTemperature(Double.parseDouble(allParams.get("temperature")));
+            try { batchToSave.setTemperature(Double.parseDouble(allParams.get("temperature").trim())); } catch (NumberFormatException ignored) {}
         }
         if (allParams.containsKey("moistureContent") && !allParams.get("moistureContent").isEmpty()) {
-            batchToSave.setMoistureContent(Double.parseDouble(allParams.get("moistureContent")));
+            try { batchToSave.setMoistureContent(Double.parseDouble(allParams.get("moistureContent").trim())); } catch (NumberFormatException ignored) {}
         }
 
         batchToSave.setStatus("DRYING");

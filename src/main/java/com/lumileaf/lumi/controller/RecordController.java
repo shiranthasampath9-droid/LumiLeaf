@@ -45,7 +45,7 @@ public class RecordController {
         List<Object[]> witheringResults = witheringRepo.findSummedWitheringByDate(selectedDate);
         List<Map<String, Object>> readyToRoll = new ArrayList<>();
 
-        List<String> finishedRollingIds = rollingRepo.findByEntryDate(selectedDate)
+        List<String> finishedRollingIds = rollingRepo.findByRollingDate(selectedDate)
                 .stream().map(RollingPoint::getBatchId).collect(Collectors.toList());
 
         for (Object[] row : witheringResults) {
@@ -143,12 +143,17 @@ public class RecordController {
         pb.setLotNumber(masterBatchId);
         // ✅ FIX #3: Use CSV import date (Green Leaf Arrived Date) from WaitingPoint, not today
         // ✅ FIX #14: Normalize batch ID for lookup
-        String normalizedBatchId = masterBatchId;
-        if (normalizedBatchId != null) {
-            normalizedBatchId = normalizedBatchId.replaceAll("\\s*\\(\\s*(Estate|Amigos|LOTFA)\\s*\\).*", "").trim();
+        List<WaitingPoint> gateRecords = (masterBatchId != null && !masterBatchId.isBlank())
+                ? waitingPointRepo.findByBatchId(masterBatchId.trim())
+                : Collections.emptyList();
+        if (gateRecords == null || gateRecords.isEmpty()) {
+            String normalizedBatchId = masterBatchId != null
+                    ? masterBatchId.replaceAll("\\s*\\(\\s*(Estate|Amigos|LOTFA|Farmer Group)\\s*\\).*", "").trim()
+                    : "";
+            if (!normalizedBatchId.isEmpty()) {
+                gateRecords = waitingPointRepo.findByBatchId(normalizedBatchId);
+            }
         }
-
-        List<WaitingPoint> gateRecords = waitingPointRepo.findByBatchId(normalizedBatchId);
         Optional<LocalDate> csvImportDate = (gateRecords == null || gateRecords.isEmpty())
                 ? Optional.empty()
                 : gateRecords.stream()
@@ -182,9 +187,18 @@ public class RecordController {
                                      @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate redirectDate,
                                      HttpSession session) {
 
-        if (session.getAttribute("username") == null) return "redirect:/login";
+        String username = (String) session.getAttribute("username");
+        if (username == null) return "redirect:/login";
+        Admin admin = adminRepo.findByUsername(username);
+        if (admin == null || !permissionService.hasPermission(admin, "DRYING_UPDATE")) {
+            return "redirect:/mobile/record_rolling_dashboard?error=no_permission";
+        }
 
-        ProductionBatch batch = productionRepo.findById(id).orElseThrow();
+        ProductionBatch batch = productionRepo.findById(id).orElse(null);
+        if (batch == null) {
+            String dateParam = (redirectDate != null) ? redirectDate.toString() : LocalDate.now().toString();
+            return "redirect:/mobile/record_rolling_dashboard?date=" + dateParam + "&error=not_found";
+        }
         batch.setTemperature(temp);
         batch.setMoistureContent(moisture);
 

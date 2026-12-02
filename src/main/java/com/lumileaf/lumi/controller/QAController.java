@@ -70,6 +70,12 @@ public class QAController {
         List<StockProduction> stockProductions = stockProductionRepo.findAll();
         List<Map<String, Object>> gradesList = new ArrayList<>();
 
+        Set<String> stockLotNumbers = stockProductions.stream()
+                .filter(sp -> !"REJECTED".equals(sp.getStatus()))
+                .map(StockProduction::getLotNumber)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
         for (String grade : ALL_GRADES) {
             double freshStock = 0.0;
             double remnantStock = 0.0;
@@ -103,8 +109,11 @@ public class QAController {
                 if (remaining > 0) remnantStock += remaining;
             }
 
-            // 3. Calculate Transactions
+            // 3. Calculate Unmatched/Legacy Transactions (those not tied to a StockProduction lot)
             for (GradeTransaction tx : transactions) {
+                if (tx.getSourceLotNumber() != null && stockLotNumbers.contains(tx.getSourceLotNumber())) {
+                    continue;
+                }
                 if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
                         (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
 
@@ -114,13 +123,24 @@ public class QAController {
                 txAdded += (txValueNullable != null) ? txValueNullable : 0.0;
             }
 
-            // 4. Stock Production — deduct blending usage per lot, mirroring step 1,
-            // and exclude REJECTED lots entirely so rejected tea no longer counts as stock.
+            // 4. Stock Production — apply lot-scoped transactions BEFORE deducting blending usage
             for (StockProduction sp : stockProductions) {
                 if ("REJECTED".equals(sp.getStatus())) continue;
 
                 Double spValNullable = getRawStockProdValue(sp, grade);
                 double originalQty = (spValNullable != null) ? spValNullable : 0.0;
+
+                if (sp.getLotNumber() != null) {
+                    for (GradeTransaction tx : transactions) {
+                        if (!sp.getLotNumber().equals(tx.getSourceLotNumber())) continue;
+                        if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
+                                (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
+                            originalQty -= (tx.getSourceQty() != null ? tx.getSourceQty() : 0.0);
+                        }
+                        Double txVal = getRawTxValue(tx, grade);
+                        originalQty += (txVal != null) ? txVal : 0.0;
+                    }
+                }
 
                 double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), grade)).orElse(0.0);
                 if (grade.equals("REFUSE")) {
@@ -181,7 +201,10 @@ public class QAController {
 
     @GetMapping("/api/qa/grade-stock")
     @ResponseBody
-    public Map<String, Double> getGradeStock() {
+    public ResponseEntity<Map<String, Double>> getGradeStock(HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).build();
+        }
         Map<String, Double> stockMap = new HashMap<>();
         List<ProductionBatch> approvedBatches = productionRepo.findAll().stream()
                 .filter(b -> "APPROVED".equals(b.getStatus()))
@@ -189,6 +212,11 @@ public class QAController {
         List<BlendBalance> remnants = blendBalanceRepo.findAll();
         List<GradeTransaction> transactions = txRepo.findAll();
         List<StockProduction> stockProductions = stockProductionRepo.findAll();
+        Set<String> stockLotNumbers = stockProductions.stream()
+                .filter(sp -> !"REJECTED".equals(sp.getStatus()))
+                .map(StockProduction::getLotNumber)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
         for (String grade : ALL_GRADES) {
             double total = 0.0;
             // 1. From Production
@@ -215,8 +243,11 @@ public class QAController {
                 total += Math.max(0, originalQty - usedQty);
             }
 
-            // 3. From Transactions
+            // 3. From Unmatched/Legacy Transactions
             for (GradeTransaction tx : transactions) {
+                if (tx.getSourceLotNumber() != null && stockLotNumbers.contains(tx.getSourceLotNumber())) {
+                    continue;
+                }
                 if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
                         (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
 
@@ -226,13 +257,24 @@ public class QAController {
                 total += (txValueNullable != null) ? txValueNullable : 0.0;
             }
 
-            // 4. From Stock Production — deduct blending usage per lot,
-            // and exclude REJECTED lots entirely so rejected tea no longer counts as stock.
+            // 4. From Stock Production — apply lot-scoped transactions BEFORE deducting blending usage
             for (StockProduction sp : stockProductions) {
                 if ("REJECTED".equals(sp.getStatus())) continue;
 
                 Double spValNullable = getRawStockProdValue(sp, grade);
                 double originalQty = (spValNullable != null) ? spValNullable : 0.0;
+
+                if (sp.getLotNumber() != null) {
+                    for (GradeTransaction tx : transactions) {
+                        if (!sp.getLotNumber().equals(tx.getSourceLotNumber())) continue;
+                        if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
+                                (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
+                            originalQty -= (tx.getSourceQty() != null ? tx.getSourceQty() : 0.0);
+                        }
+                        Double txVal = getRawTxValue(tx, grade);
+                        originalQty += (txVal != null) ? txVal : 0.0;
+                    }
+                }
 
                 double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), grade)).orElse(0.0);
                 if (grade.equals("REFUSE")) {
@@ -244,7 +286,7 @@ public class QAController {
             // Unconditionally add the grade to the map
             stockMap.put(grade, round(Math.max(0.0, total)));
         }
-        return stockMap;
+        return ResponseEntity.ok(stockMap);
     }
 
     // Helper that returns the raw (nullable) value from a ProductionBatch for presence checks.
@@ -364,7 +406,14 @@ public class QAController {
     }
     @GetMapping("/api/qa/stock-lots")
     @ResponseBody
-    public Map<String, Double> getStockLotsForGrade(@RequestParam String grade) {
+    public ResponseEntity<Map<String, Double>> getStockLotsForGradeApi(@RequestParam String grade, HttpSession session) {
+        if (session.getAttribute("username") == null) {
+            return ResponseEntity.status(401).build();
+        }
+        return ResponseEntity.ok(getStockLotsForGrade(grade));
+    }
+
+    private Map<String, Double> getStockLotsForGrade(String grade) {
         Map<String, Double> lotMap = new HashMap<>();
         List<GradeTransaction> transactions = txRepo.findAll();
         String normalizedGrade = "REFUSEDTEA".equalsIgnoreCase(grade) ? "REFUSE" : grade.toUpperCase();
@@ -390,7 +439,11 @@ public class QAController {
                 }
             }
 
-            amount = round(amount);
+            double usedByBlending = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), normalizedGrade)).orElse(0.0);
+            if ("REFUSE".equals(normalizedGrade)) {
+                usedByBlending += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), "REFUSEDTEA")).orElse(0.0);
+            }
+            amount = round(amount - usedByBlending);
             if (amount > 0) {
                 lotMap.put(sp.getLotNumber(), amount);
             }
@@ -417,8 +470,9 @@ public class QAController {
 
         // ✅ FIX: Apply Date Range Filter by dryingDate (with fallback to productionDate)
         // This allows drying data from different dates to show up in QA
-        if (startDate != null && !startDate.isEmpty()) {
-            LocalDate start = LocalDate.parse(startDate);
+        LocalDate start = parseDateOrNull(startDate);
+        LocalDate end = parseDateOrNull(endDate);
+        if (start != null) {
             dryingRecords = dryingRecords.stream()
                     .filter(r -> {
                         LocalDate dateToCheck = r.getDryingDate() != null ? r.getDryingDate() : r.getProductionDate();
@@ -426,8 +480,7 @@ public class QAController {
                     })
                     .collect(Collectors.toList());
         }
-        if (endDate != null && !endDate.isEmpty()) {
-            LocalDate end = LocalDate.parse(endDate);
+        if (end != null) {
             dryingRecords = dryingRecords.stream()
                     .filter(r -> {
                         LocalDate dateToCheck = r.getDryingDate() != null ? r.getDryingDate() : r.getProductionDate();
@@ -459,7 +512,7 @@ public class QAController {
             HttpSession session) {
 
         String username = (String) session.getAttribute("username");
-        if (username == null) {
+        if (username == null || !"QA".equals(session.getAttribute("role"))) {
             return ResponseEntity.status(401).body(Map.of("error", "Unauthorized access."));
         }
 
@@ -528,6 +581,7 @@ public class QAController {
     public String approveDrying(@RequestParam Long id,
                                 @RequestParam(required = false) Double humidity,
                                 HttpSession session) {
+        if (!"QA".equals(session.getAttribute("role"))) return "redirect:/login";
         String username = (String) session.getAttribute("username");
         return approveDryingInternal(id, humidity, username);
     }
@@ -536,7 +590,7 @@ public class QAController {
     public String approveDryingGet(@RequestParam Long id,
                                    @RequestParam(required = false) Double humidity,
                                    HttpSession session) {
-
+        if (!"QA".equals(session.getAttribute("role"))) return "redirect:/login";
         logger.warn("Fallback GET /qa/drying/approve invoked for id={} (temporary)", id);
         String username = (String) session.getAttribute("username");
         return approveDryingInternal(id, humidity, username);
@@ -651,7 +705,6 @@ public class QAController {
         double oldWeight = existing.getWeight() != null ? existing.getWeight() : 0.0;
         existing.setWeight(submitted.getWeight());
         waitingRepo.save(existing);
-        resyncWitheringIntake(existing.getBatchId());
         resyncWitheringIntake(existing.getBatchId());
 
         NotificationEvent event = new NotificationEvent();
@@ -889,8 +942,10 @@ public class QAController {
         List<MassProductionDTO> raw = waitingRepo.aggregateWeightByDate();
         List<MassProductionDTO> list = new ArrayList<>();
 
-        LocalDate start = (startDate != null && !startDate.isBlank()) ? LocalDate.parse(startDate) : LocalDate.of(1970, 1, 1);
-        LocalDate end = (endDate != null && !endDate.isBlank()) ? LocalDate.parse(endDate) : LocalDate.of(2099, 12, 31);
+        LocalDate parsedStart = parseDateOrNull(startDate);
+        LocalDate parsedEnd = parseDateOrNull(endDate);
+        LocalDate start = parsedStart != null ? parsedStart : LocalDate.of(1970, 1, 1);
+        LocalDate end = parsedEnd != null ? parsedEnd : LocalDate.of(2099, 12, 31);
 
         // ✅ FIXED: Updated iterator and reading syntax to use DTO getter methods instead of index casting
         for(MassProductionDTO r : raw){
@@ -956,7 +1011,11 @@ public class QAController {
             ra.addFlashAttribute("error", "You don't have permission to update mass production figures.");
             return "redirect:/mass-production";
         }
-        LocalDate d = LocalDate.parse(date);
+        LocalDate d = parseDateOrNull(date);
+        if (d == null) {
+            ra.addFlashAttribute("error", "Invalid date format.");
+            return "redirect:/mass-production";
+        }
         MassProduction r = massProductionRepo.findByDate(d).orElse(new MassProduction());
         r.setDate(d);
         r.setEstimatedAmount(estimatedAmount != null ? estimatedAmount : 0);
@@ -973,7 +1032,11 @@ public class QAController {
             ra.addFlashAttribute("error", "You don't have permission to update mass production figures.");
             return "redirect:/mass-production";
         }
-        LocalDate d = LocalDate.parse(date);
+        LocalDate d = parseDateOrNull(date);
+        if (d == null) {
+            ra.addFlashAttribute("error", "Invalid date format.");
+            return "redirect:/mass-production";
+        }
         MassProduction r = massProductionRepo.findByDate(d).orElse(new MassProduction());
         r.setDate(d);
         r.setActualMadeTea(actual != null ? actual : 0);
@@ -990,13 +1053,13 @@ public class QAController {
         if (!"QA".equals(session.getAttribute("role"))) return "redirect:/login";
         List<BlendBalance> allBalances = blendBalanceRepo.findAll();
 
-        if (startDate != null && !startDate.isEmpty() && endDate != null && !endDate.isEmpty()) {
-            LocalDate start = LocalDate.parse(startDate);
-            LocalDate end = LocalDate.parse(endDate);
+        LocalDate parsedStart = parseDateOrNull(startDate);
+        LocalDate parsedEnd = parseDateOrNull(endDate);
+        if (parsedStart != null && parsedEnd != null) {
             allBalances = allBalances.stream()
                     .filter(b -> {
                         LocalDate d = (b.getEntryDate() != null) ? b.getEntryDate() : LocalDate.now();
-                        return !d.isBefore(start) && !d.isAfter(end);
+                        return !d.isBefore(parsedStart) && !d.isAfter(parsedEnd);
 
                     })
                     .collect(Collectors.toList());
@@ -1090,6 +1153,8 @@ public class QAController {
         blendBalanceRepo.deleteAll();
         productionRepo.deleteAll();
         blendingRepo.deleteAll();
+        stockProductionRepo.deleteAll();
+        txRepo.deleteAll();
         return "redirect:/qa_dashboard?reset_success";
     }
 
@@ -1113,11 +1178,48 @@ public class QAController {
         }
         String sourceGrade = params.get("sourceGrade");
         double sourceQty = safeParse(params.get("sourceQty"));
-
+        if (sourceGrade == null || sourceGrade.trim().isEmpty()) {
+            ra.addFlashAttribute("error", "Failed: Source grade must be selected.");
+            return "redirect:/transactions";
+        }
+        if (sourceQty <= 0) {
+            ra.addFlashAttribute("error", "Failed: Source quantity must be greater than 0.");
+            return "redirect:/transactions";
+        }
 
         String sourceLotNumber = params.get("sourceLotNumber");
         if (sourceLotNumber == null || sourceLotNumber.trim().isEmpty()) {
             ra.addFlashAttribute("error", "Failed: A source lot must be selected.");
+            return "redirect:/transactions";
+        }
+
+        double op1 = safeParse(params.get("op1"));
+        double opa = safeParse(params.get("opa"));
+        double bop1 = safeParse(params.get("bop1"));
+        double pekoe = safeParse(params.get("pekoe"));
+        double bop = safeParse(params.get("bop"));
+        double bopf = safeParse(params.get("bopf"));
+        double eb = safeParse(params.get("eb"));
+        double ffsp = safeParse(params.get("ffsp"));
+        double ffexs = safeParse(params.get("ffexs"));
+        double bop1a = safeParse(params.get("bop1a"));
+        double dust = safeParse(params.get("dust"));
+        double bm = safeParse(params.get("bm"));
+        double bp = safeParse(params.get("bp"));
+        double refusedTea = safeParse(params.get("refusedTea"));
+
+        double[] targets = {op1, opa, bop1, pekoe, bop, bopf, eb, ffsp, ffexs, bop1a, dust, bm, bp, refusedTea};
+        double targetSum = 0.0;
+        for (double t : targets) {
+            if (t < 0) {
+                ra.addFlashAttribute("error", "Failed: Target grade quantities cannot be negative.");
+                return "redirect:/transactions";
+            }
+            targetSum += t;
+        }
+        if (Math.abs(round(targetSum) - round(sourceQty)) > 0.01) {
+            ra.addFlashAttribute("error", "Failed: Distributed total (" + round(targetSum)
+                    + "kg) must match removed quantity (" + round(sourceQty) + "kg).");
             return "redirect:/transactions";
         }
 
@@ -1140,22 +1242,22 @@ public class QAController {
 
         tx.setSourceGrade(sourceGrade);
         tx.setSourceLotNumber(sourceLotNumber);
-        tx.setSourceQty(sourceQty);
+        tx.setSourceQty(round(sourceQty));
 
-        tx.setOp1(safeParse(params.get("op1")));
-        tx.setOpa(safeParse(params.get("opa")));
-        tx.setBop1(safeParse(params.get("bop1")));
-        tx.setPekoe(safeParse(params.get("pekoe")));
-        tx.setBop(safeParse(params.get("bop")));
-        tx.setBopf(safeParse(params.get("bopf")));
-        tx.setEb(safeParse(params.get("eb")));
-        tx.setFfsp(safeParse(params.get("ffsp")));
-        tx.setFfexs(safeParse(params.get("ffexs")));
-        tx.setBop1A(safeParse(params.get("bop1a")));
-        tx.setDust(safeParse(params.get("dust")));
-        tx.setBm(safeParse(params.get("bm")));
-        tx.setBp(safeParse(params.get("bp")));
-        tx.setRefusedTea(safeParse(params.get("refusedTea")));
+        tx.setOp1(round(op1));
+        tx.setOpa(round(opa));
+        tx.setBop1(round(bop1));
+        tx.setPekoe(round(pekoe));
+        tx.setBop(round(bop));
+        tx.setBopf(round(bopf));
+        tx.setEb(round(eb));
+        tx.setFfsp(round(ffsp));
+        tx.setFfexs(round(ffexs));
+        tx.setBop1A(round(bop1a));
+        tx.setDust(round(dust));
+        tx.setBm(round(bm));
+        tx.setBp(round(bp));
+        tx.setRefusedTea(round(refusedTea));
 
         txRepo.save(tx);
         return "redirect:/transactions?success";
@@ -1302,11 +1404,14 @@ public class QAController {
             } catch (Exception ignored) { }
         }
 
-        for (WitheringPoint w : rows) {
+        for (int i = 0; i < rows.size(); i++) {
+            WitheringPoint w = rows.get(i);
             w.setOfficerName(officerName.trim());
             w.setLabors(labors);
             if (duration != null) { w.setStartTime(startTime); w.setEndTime(endTime); w.setTimeTaken(duration); }
-            if (weightChanged) w.setWitheredWeight(round(witheredWeight));
+            if (weightChanged) {
+                w.setWitheredWeight(i == 0 ? round(witheredWeight) : 0.0);
+            }
             witheringRepo.save(w);
         }
         if (rolling != null) {
@@ -1579,13 +1684,15 @@ public class QAController {
         rollingRepo.save(rp);
 
         pb.setTemperature(0.0);
-        pb.setTemperature(0.0);
         pb.setInletTemperature(0.0);
+        pb.setOutletTemperature(0.0);
         pb.setMoistureContent(0.0);
         pb.setMoistureD1(0.0); pb.setMoistureD2(0.0); pb.setMoistureD3(0.0); pb.setMoistureBB(0.0);
         pb.setDryDhool1(0.0); pb.setDryDhool2(0.0); pb.setDryDhool3(0.0); pb.setDryBigBulk(0.0);
         pb.setDryingLoss(0.0);
         pb.setHumidity(0.0);
+        pb.setDryingDate(null);
+        pb.setProcessedByQA(false);
         pb.setStatus("PENDING");
         productionRepo.save(pb);
 
@@ -1641,6 +1748,15 @@ public class QAController {
             default -> 0.0;
         };
         return (value != null) ? value : 0.0;
+    }
+
+    private LocalDate parseDateOrNull(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            return LocalDate.parse(raw.trim());
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private double safeParse(String value) {

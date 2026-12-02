@@ -796,7 +796,7 @@
                         </td>
                         <td>
                             <div class="officer-name-cell">
-                                <div class="officer-avatar" th:text="${#strings.substring(tx.officer, 0, 2)}">NR</div>
+                                <div class="officer-avatar" th:text="${tx.officer != null and #strings.length(tx.officer) >= 2 ? #strings.substring(tx.officer, 0, 2) : (tx.officer != null and !#strings.isEmpty(tx.officer) ? tx.officer : '--')}">NR</div>
                                 <span style="font-weight:600; font-size:0.88rem;" th:text="${tx.officer}">Officer</span>
                             </div>
                         </td>
@@ -966,12 +966,31 @@
     targetInputs.forEach(inp => inp.addEventListener('input', updateBalance));
         updateBalance(); // run once on load so state is correct from the start
 
+    document.getElementById('txForm').addEventListener('submit', function (e) {
+        const sourceVal = parseFloat(sourceInput.value) || 0;
+        let targetTotal = 0;
+        let hasNegative = sourceVal <= 0;
+        targetInputs.forEach(inp => {
+            const v = parseFloat(inp.value) || 0;
+            if (v < 0) hasNegative = true;
+            targetTotal += v;
+        });
+        if (hasNegative || Math.abs(sourceVal - targetTotal) >= 0.01) {
+            e.preventDefault();
+            Swal.fire({
+                icon: 'error',
+                title: 'Mass Balance Mismatch',
+                text: `Distributed total (${targetTotal.toFixed(2)} KG) must equal removed quantity (${sourceVal.toFixed(2)} KG), with non-negative values.`,
+                confirmButtonColor: '#1a4a35'
+            });
+        }
+    });
+
     document.addEventListener('wheel', function () {
         if (document.activeElement && document.activeElement.type === 'number') {
             document.activeElement.blur();
         }
     }, { passive: true });
-</script>
 </script>
 </body>
 </html>

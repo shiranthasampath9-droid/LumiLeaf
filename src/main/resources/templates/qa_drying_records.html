@@ -564,7 +564,7 @@
 
                     <td>
                         <div class="officer-cell">
-                            <span class="officer-avatar" th:text="${record.dryingOfficer != null ? #strings.substring(record.dryingOfficer, 0, 1) : '?'}">?</span>
+                            <span class="officer-avatar" th:text="${!#strings.isEmpty(record.dryingOfficer) ? #strings.substring(record.dryingOfficer, 0, 1) : '?'}">?</span>
                             <span class="officer-name" th:text="${record.dryingOfficer != null ? record.dryingOfficer : 'Unknown'}">Unknown</span>
                         </div>
                     </td>
@@ -783,10 +783,11 @@
 
     // ── Compute Live Stats ──
     function computeStats() {
-        const rows = document.querySelectorAll('.qa-table tbody tr');
         let approved = 0, critical = 0, pending = 0;
 
-        rows.forEach(r => {
+        tableData.forEach(item => {
+            const r = item.element;
+            if (r.classList.contains('empty-row')) return;
             if (r.classList.contains('row-critical')) {
                 critical++;
             }
@@ -802,7 +803,8 @@
             }
         });
 
-        document.getElementById('statTotal').textContent = tableData.length;
+        const totalCount = tableData.filter(item => !item.element.classList.contains('empty-row')).length;
+        document.getElementById('statTotal').textContent = totalCount;
         document.getElementById('statApproved').textContent = approved;
         document.getElementById('statCritical').textContent = critical;
         document.getElementById('statPending').textContent = pending;
@@ -957,11 +959,13 @@ function handleSyncClick(e) {
                 }, 0);
 
                 const badge = document.getElementById('notifBadge');
-                if (totalNew > 0) {
-                    badge.textContent = Math.min(totalNew, 99); // Cap at 99
-                    badge.classList.remove('d-none');
-                } else {
-                    badge.classList.add('d-none');
+                if (badge) {
+                    if (totalNew > 0) {
+                        badge.textContent = Math.min(totalNew, 99); // Cap at 99
+                        badge.classList.remove('d-none');
+                    } else {
+                        badge.classList.add('d-none');
+                    }
                 }
             })
             .catch(err => console.debug('Notification check skipped:', err.message));

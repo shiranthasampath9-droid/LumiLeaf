@@ -67,6 +67,8 @@ public class WitheringController {
         Set<String> uniqueFullBatchIds = finalizedRecords.stream()
                 .map(WaitingPoint::getBatchId)
                 .filter(Objects::nonNull)
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
                 .collect(Collectors.toSet());
 
         List<Map<String, Object>> arrivedBatches = new ArrayList<>();
@@ -178,6 +180,14 @@ public class WitheringController {
             String witheredStr = allParams.get("witheredWeight");
             if (witheredStr != null && !witheredStr.isBlank()) {
                 totalWitheredWeight = roundWeight(Double.parseDouble(witheredStr.replace(",", ".").trim()));
+                if (totalWitheredWeight <= 0) {
+                    ra.addFlashAttribute("error", "Withered weight must be greater than 0.");
+                    return "redirect:/mobile/withering_dashboard";
+                }
+                if (totalServerIntakeWeight > 0 && totalWitheredWeight > roundWeight(totalServerIntakeWeight)) {
+                    ra.addFlashAttribute("error", "Withered weight cannot exceed total gate intake weight (" + roundWeight(totalServerIntakeWeight) + " kg).");
+                    return "redirect:/mobile/withering_dashboard";
+                }
             } else {
                 System.err.println("[Withering] witheredWeight was blank/missing — batch=" + finalBatchIds);
                 ra.addFlashAttribute("error", "Withered weight is required. Please enter a value and resubmit.");
@@ -424,7 +434,7 @@ public class WitheringController {
 
     @GetMapping("/qa/withering-records")
     public String showQaWitheringRecords(HttpSession session, Model model) {
-        if (session.getAttribute("username") == null) return "redirect:/login";
+        if (!"QA".equals(session.getAttribute("role"))) return "redirect:/login";
 
         model.addAttribute("witheringRecords", buildGroupedWitheringHistory());
         return "qa_withering_records";
