@@ -120,7 +120,6 @@
                 <input type="hidden" name="supplierId" th:value="${u.supplierId}">
                 <input type="hidden" name="officerSelect">
                 <input type="hidden" name="customOfficerName">
-                <input type="hidden" name="supplierId" th:value="${u.supplierId}">
                 <div class="col-auto"><span class="farmer-id-badge" th:text="${u.supplierId}"></span></div>
                 <div class="col-auto small text-muted" th:text="${u.count + ' record(s), ' + u.totalWeight + ' kg'}"></div>
                 <div class="col"><input type="text" name="name" class="form-control form-control-sm" placeholder="Farmer name" required></div>
@@ -521,10 +520,24 @@
         document.getElementById("uploadCustomOfficerName").value = customOfficerName;
         this.submit();
     });
-    document.querySelectorAll(".add-supplier-form").forEach(function (f) {
-    f.addEventListener("submit", function () {
+  document.querySelectorAll(".add-supplier-form").forEach(function (f) {
+    f.addEventListener("submit", function (e) {
+        e.preventDefault();
         f.querySelector('[name="officerSelect"]').value = document.getElementById("officerSelect").value;
         f.querySelector('[name="customOfficerName"]').value = document.getElementById("customOfficerName").value;
+
+        var btn = f.querySelector('button[type="submit"]');
+        btn.disabled = true;
+        fetch(f.action, { method: "POST", body: new URLSearchParams(new FormData(f)), redirect: "manual" })
+            .then(function (resp) {
+                if (resp.type !== "opaqueredirect") throw new Error("Request failed (" + resp.status + ")");
+                f.closest(".mb-2").remove();
+                if (document.querySelectorAll(".add-supplier-form").length === 0) window.location.reload();
+            })
+            .catch(function (err) {
+                btn.disabled = false;
+                Swal.fire({ icon: 'error', title: 'Could not add supplier', text: err.message, confirmButtonColor: '#26523c' });
+            });
     });
 });
 

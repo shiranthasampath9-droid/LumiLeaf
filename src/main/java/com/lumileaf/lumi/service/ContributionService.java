@@ -99,25 +99,35 @@ public class ContributionService {
         }
 
 
-        // 1) Try to find all production batches for the lot directly
-        List<ProductionBatch> directList = productionRepo.findAllByLotNumber(lotNumber);
-        if (directList != null && !directList.isEmpty()) {
-            return directList;
-        }
-
-        // 2) If not in production batches, check if it's a consolidated stock lot and resolve sources
+        // 1) If a consolidated StockProduction lot exists with this lotNumber, prefer its linked batches
         Optional<StockProduction> stockLot = stockProductionRepo.findByLotNumber(lotNumber);
         if (stockLot.isPresent()) {
+            List<ProductionBatch> linked = productionRepo.findAllByStockProductionId(stockLot.get().getId()).stream()
+                    .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
+                    .toList();
+            if (!linked.isEmpty()) {
+                return linked;
+            }
             List<ProductionBatch> resolved = new ArrayList<>();
             String[] sourceLots = stockLot.get().getLotNumber().split("\\s*\\+\\s*");
             for (String sourceLot : sourceLots) {
                 String s = sourceLot.trim();
                 List<ProductionBatch> subs = productionRepo.findAllByLotNumber(s);
-                if (subs != null && !subs.isEmpty()) {
-                    resolved.addAll(subs);
+                if (subs != null) {
+                    subs.stream()
+                            .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
+                            .forEach(resolved::add);
                 }
             }
             return resolved;
+        }
+
+        // 2) Otherwise look up production batches directly by lotNumber (excluding REJECTED)
+        List<ProductionBatch> directList = productionRepo.findAllByLotNumber(lotNumber);
+        if (directList != null && !directList.isEmpty()) {
+            return directList.stream()
+                    .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
+                    .toList();
         }
 
         return List.of();

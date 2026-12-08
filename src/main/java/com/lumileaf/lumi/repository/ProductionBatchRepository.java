@@ -20,6 +20,8 @@ public interface ProductionBatchRepository extends JpaRepository<ProductionBatch
     // Returns all batches for a lot number if you need to handle multiple rows explicitly
     List<ProductionBatch> findAllByLotNumber(String lotNumber);
 
+    List<ProductionBatch> findAllByStockProductionId(Long stockProductionId);
+
     Optional<ProductionBatch> findByLotNumberAndRollingDate(String lotNumber, LocalDate rollingDate);
 
     // NEW: Look up by the raw weighing / gate batch id (productionId)

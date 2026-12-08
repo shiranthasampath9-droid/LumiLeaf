@@ -87,9 +87,13 @@ public class SupplierPageController {
     @GetMapping("/api/supplier/{supplierId}/detail")
     @ResponseBody
     public ResponseEntity<?> getSupplierDetail(@PathVariable String supplierId) {
-        Optional<Supplier> supplierOpt = supplierRepository.findBySupplierId(supplierId);
+        String normalizedId = supplierId != null ? supplierId.trim() : "";
+        if (normalizedId.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Supplier ID is required"));
+        }
+        Optional<Supplier> supplierOpt = supplierRepository.findBySupplierId(normalizedId);
         if (supplierOpt.isEmpty()) {
-            return ResponseEntity.notFound().build();
+            return ResponseEntity.status(404).body(Map.of("error", "Supplier not found"));
         }
         Supplier s = supplierOpt.get();
         Map<String, Object> detail = new HashMap<>();

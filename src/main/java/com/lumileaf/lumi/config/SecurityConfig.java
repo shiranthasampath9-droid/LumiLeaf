@@ -43,11 +43,12 @@ public class SecurityConfig {
 
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
-                                "/", "/index", "/login", "/trace/**",
+                                "/", "/index", "/login", "/trace/**", "/error",
                                 "/manifest.json", "/sw.js",
                                 "/icons/**", "/css/**", "/js/**", "/images/**", "/uploads/**", "/static/**",
                                 "/login-bg.png", "/lumbini_logo.png",
                                 "/api/supplier/*/detail", "/api/production/*/contributions",
+                                "/api/stock/*/contributions", "/api/stock/view-pdf/*",
                                 "/setup/**"
                         ).permitAll()
                         .anyRequest().authenticated()

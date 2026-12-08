@@ -189,22 +189,21 @@ public class BlendingController {
         List<ProductionBatch> approvedBatches = productionRepo.findAllByLotNumber(sourceRef).stream()
                 .filter(b -> "APPROVED".equals(b.getStatus()))
                 .collect(Collectors.toList());
-        if (!approvedBatches.isEmpty()) {
-            double originalQty = approvedBatches.stream()
-                    .mapToDouble(b -> getStockForGrade(b, grade))
-                    .sum();
-            double usedQty = getUsedApprovedQty(sourceRef, grade, excludeBlendId);
-            return Optional.of(originalQty - usedQty);
-        }
-
         Optional<StockProduction> stockOpt = stockProductionRepo.findByLotNumber(sourceRef)
                 .filter(sp -> "APPROVED".equals(sp.getStatus()));
-        if (stockOpt.isPresent()) {
-            double originalQty = applyTransactionAdjustments(stockOpt.get(), grade);
-            double usedQty = getUsedApprovedQty(sourceRef, grade, excludeBlendId);
-            return Optional.of(originalQty - usedQty);
+
+        if (approvedBatches.isEmpty() && stockOpt.isEmpty()) {
+            return Optional.empty();
         }
-        return Optional.empty();
+
+        double originalQty = approvedBatches.stream()
+                .mapToDouble(b -> getStockForGrade(b, grade))
+                .sum();
+        if (stockOpt.isPresent()) {
+            originalQty += applyTransactionAdjustments(stockOpt.get(), grade);
+        }
+        double usedQty = getUsedApprovedQty(sourceRef, grade, excludeBlendId);
+        return Optional.of(originalQty - usedQty);
     }
     @GetMapping("/api/blending/{id}/contributions")
     @ResponseBody
@@ -279,36 +278,30 @@ public class BlendingController {
         Map<String, Object> data = new HashMap<>();
         String upperGrade = normalizeGradeKey(grade);
 
-        Map<String, Double> prodByLot = new LinkedHashMap<>();
+        Map<String, Double> rawByLot = new LinkedHashMap<>();
         for (ProductionBatch batch : productionRepo.findAll()) {
             if (!"APPROVED".equals(batch.getStatus()) || batch.getLotNumber() == null) continue;
             double qty = getStockForGrade(batch, upperGrade);
             if (qty > 0) {
-                prodByLot.merge(batch.getLotNumber(), qty, Double::sum);
-            }
-        }
-
-        Map<String, Double> batchStock = new HashMap<>();
-        for (Map.Entry<String, Double> entry : prodByLot.entrySet()) {
-            String lot = entry.getKey();
-            double remaining = entry.getValue() - getUsedApprovedQty(lot, upperGrade, null);
-            if (remaining > 0) {
-                batchStock.put(lot, round(remaining));
+                rawByLot.merge(batch.getLotNumber(), qty, Double::sum);
             }
         }
 
         List<StockProduction> relevantStockLots = stockProductionRepo.findAll().stream()
                 .filter(sp -> "APPROVED".equals(sp.getStatus()))
-                .filter(sp -> applyTransactionAdjustments(sp, upperGrade) > 0)
+                .filter(sp -> sp.getLotNumber() != null && applyTransactionAdjustments(sp, upperGrade) > 0)
                 .collect(Collectors.toList());
 
         for (StockProduction sp : relevantStockLots) {
-            String lot = sp.getLotNumber();
-            double originalQty = applyTransactionAdjustments(sp, upperGrade);
-            double remaining = originalQty - getUsedApprovedQty(lot, upperGrade, null);
+            rawByLot.merge(sp.getLotNumber(), applyTransactionAdjustments(sp, upperGrade), Double::sum);
+        }
 
+        Map<String, Double> batchStock = new HashMap<>();
+        for (Map.Entry<String, Double> entry : rawByLot.entrySet()) {
+            String lot = entry.getKey();
+            double remaining = entry.getValue() - getUsedApprovedQty(lot, upperGrade, null);
             if (remaining > 0) {
-                batchStock.merge(lot, round(remaining), Double::sum);
+                batchStock.put(lot, round(remaining));
             }
         }
 

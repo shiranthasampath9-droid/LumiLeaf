@@ -49,6 +49,7 @@ public class RollingController {
         List<String> officers = Arrays.asList("Vipula");
         model.addAttribute("officersList", officers);
         List<RollingPoint> dryingRecords = rollingRepo.findByRollingDate(selectedDate).stream()
+                .filter(r -> !r.isDryingCompleted())
                 .filter(r -> {
                     ProductionBatch pb = null;
                     String bid = r.getBatchId() != null ? r.getBatchId().trim() : null;
@@ -64,11 +65,18 @@ public class RollingController {
                     if (pb == null) return true;
                     return !"APPROVED".equals(pb.getStatus()) && !"CONSOLIDATED".equals(pb.getStatus());
                 })
-                .sorted(Comparator.comparing(RollingPoint::isDryingCompleted))
                 .collect(Collectors.toList());
         model.addAttribute("dryingRecords", dryingRecords);
-        model.addAttribute("pendingDryingCount",
-                dryingRecords.stream().filter(r -> !r.isDryingCompleted()).count());
+        model.addAttribute("pendingDryingCount", dryingRecords.size());
+
+        List<RollingPoint> rollingHistory = rollingRepo.findAll().stream()
+                .sorted(Comparator
+                        .comparing(RollingPoint::getRollingDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(RollingPoint::getEntryDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(RollingPoint::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .limit(10)
+                .collect(Collectors.toList());
+        model.addAttribute("rollingHistory", rollingHistory);
         // COMBINED FIX: Break down any combined batchId strings to ensure sub-batches are marked processed
         Set<String> processedBatches = rollingRepo.findAll().stream()
                 .map(RollingPoint::getBatchId)
@@ -162,7 +170,13 @@ public class RollingController {
             return "redirect:/mobile/rolling_dashboard?date=" + selectedDate + "&error=output_exceeds_input";
         }
 
-        RollingPoint record = rollingRepo.findFirstByBatchId(batchId).orElse(new RollingPoint());
+        String trimmedInputBatchId = batchId.trim();
+        if (rollingRepo.findFirstByBatchId(trimmedInputBatchId).isPresent()) {
+            ra.addFlashAttribute("error", "Rolling record for batch " + trimmedInputBatchId + " is already submitted. Ask QA to make any edits.");
+            return "redirect:/mobile/rolling_dashboard?date=" + selectedDate;
+        }
+
+        RollingPoint record = new RollingPoint();
 
         record.setEntryDate(LocalDate.now());
         record.setRollingDate(selectedDate);
@@ -282,6 +296,11 @@ public class RollingController {
                 LocalDate rollingDate = record.getRollingDate();
                 if (allParams.get("redirectDate") == null || allParams.get("redirectDate").isBlank()) {
                     redirectDate = (rollingDate != null ? rollingDate : LocalDate.now()).toString();
+                }
+
+                if (record.isDryingCompleted()) {
+                    ra.addFlashAttribute("error", "Drying for this batch is already completed. Ask QA to make any corrections.");
+                    return "redirect:/mobile/rolling_dashboard?date=" + redirectDate;
                 }
 
                 ProductionBatch pb = null;

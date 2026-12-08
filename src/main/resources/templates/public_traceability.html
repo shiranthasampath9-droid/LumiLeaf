@@ -1,8 +1,10 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>LumiLeaf | Tea Origin Report</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/all.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <style>
         :root {
@@ -175,6 +177,13 @@
                 Green Leaves Qty:
                 <span th:text="${batch.greenLeavesQty}">500</span> kg
             </small>
+            <div style="margin-top:6px; font-size:0.85em; color:#555;">
+                <strong>Inlet Temp:</strong>
+                <span th:text="${batch.inletTemperature != null ? batch.inletTemperature + ' °C' : 'N/A'}">N/A</span>
+                &nbsp;|&nbsp;
+                <strong>Outlet Temp:</strong>
+                <span th:text="${batch.outletTemperature != null ? batch.outletTemperature + ' °C' : 'N/A'}">N/A</span>
+            </div>
         </div>
     </div>
 
@@ -189,7 +198,8 @@
             <div th:each="farmer : ${data.farmerContributions}"
                  class="farmer-tag"
                  style="cursor:pointer;"
-                 th:onclick="'showFarmerDetail(\'' + ${farmer.supplierId} + '\')'">
+                 th:data-supplier-id="${farmer.supplierId}"
+                 onclick="showFarmerDetail(this.dataset.supplierId)">
                 <i class="fas fa-user-check"></i>
                 <span th:text="${farmer.supplierName}">J.P. Perera</span>
                 <strong th:text="' — ' + ${farmer.percent} + '%'"></strong>
@@ -207,23 +217,43 @@
 
 </div>
 <script>
+    function escapeHtml(str) {
+        if (str == null) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
     function showFarmerDetail(supplierId) {
-        fetch(`/api/supplier/${supplierId}/detail`)
-            .then(res => res.json())
+        const cleanId = (supplierId || '').trim();
+        if (!cleanId) {
+            Swal.fire({ icon: 'error', title: 'Error', text: 'Farmer ID is missing.' });
+            return;
+        }
+        fetch(`/api/supplier/${encodeURIComponent(cleanId)}/detail`, { headers: { 'Accept': 'application/json' } })
+            .then(async res => {
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                return res.json();
+            })
             .then(data => {
-                const photoHtml = data.photoUrl
-                    ? `<img src="${data.photoUrl}" style="width:100%;max-width:220px;border-radius:12px;margin-bottom:10px;">`
+                const safePhoto = data.photoUrl ? escapeHtml(data.photoUrl) : '';
+                const safeLand = data.landPhotoUrl ? escapeHtml(data.landPhotoUrl) : '';
+                const photoHtml = safePhoto
+                    ? `<img src="${safePhoto}" style="width:100%;max-width:220px;border-radius:12px;margin-bottom:10px;">`
                     : `<div style="color:#999;font-size:0.85em;margin-bottom:10px;">No photo available</div>`;
-                const landPhotoHtml = data.landPhotoUrl
-                    ? `<img src="${data.landPhotoUrl}" style="width:100%;max-width:220px;border-radius:12px;margin-bottom:10px;">`
+                const landPhotoHtml = safeLand
+                    ? `<img src="${safeLand}" style="width:100%;max-width:220px;border-radius:12px;margin-bottom:10px;">`
                     : `<div style="color:#999;font-size:0.85em;margin-bottom:10px;">No land photo available</div>`;
                 const hasLocation = data.latitude != null && data.longitude != null;
-                const mapsUrl = hasLocation ? `https://www.google.com/maps?q=${data.latitude},${data.longitude}` : null;
+                const mapsUrl = hasLocation ? `https://www.google.com/maps?q=${encodeURIComponent(data.latitude)},${encodeURIComponent(data.longitude)}` : null;
 
                 Swal.fire({
                     title: data.name || 'Unknown Farmer',
                     html: `<div style="text-align:left;">
-                        <div style="font-size:0.85em;color:#666;margin-bottom:10px;">Farmer ID: ${data.supplierId}</div>
+                        <div style="font-size:0.85em;color:#666;margin-bottom:10px;">Farmer ID: ${escapeHtml(data.supplierId)}</div>
                         ${photoHtml}${landPhotoHtml}
                     </div>`,
                     showCancelButton: hasLocation,
@@ -232,7 +262,7 @@
                     cancelButtonText: 'Close',
                     showConfirmButton: true
                 }).then((result) => {
-                    if (hasLocation && result.isConfirmed) window.open(mapsUrl, '_blank');
+                    if (hasLocation && result.isConfirmed) window.open(mapsUrl, '_blank', 'noopener,noreferrer');
                 });
             })
             .catch(() => Swal.fire({ icon: 'error', title: 'Error', text: 'Could not load farmer details.' }));

@@ -375,6 +375,52 @@
         }
         .btn-amber:hover { background: #c4572a; }
 
+        .btn-slate {
+            background: #334155;
+            color: #fff;
+            box-shadow: 0 4px 14px rgba(51,65,85,.25);
+        }
+        .btn-slate:hover { background: #1e293b; }
+
+        .tab-btn { opacity: 0.78; transition: opacity .2s, transform .15s, box-shadow .2s; }
+        .tab-btn.active-tab { opacity: 1; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--forest); }
+
+        .status-banner.history {
+            background: linear-gradient(135deg, #1e293b 0%, #334155 100%);
+        }
+        .status-banner.history .status-badge {
+            color: #93c5fd;
+            background: rgba(147,197,253,.15);
+            border-color: rgba(147,197,253,.25);
+        }
+        .status-banner.history .pulse-dot { background: #93c5fd; }
+
+        .history-meta-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .history-meta-box {
+            background: var(--snow);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 8px 10px;
+        }
+        .history-meta-label {
+            font-size: 10px;
+            font-weight: 700;
+            color: var(--slate);
+            text-transform: uppercase;
+            letter-spacing: .6px;
+        }
+        .history-meta-val {
+            font-size: 13px;
+            font-weight: 700;
+            color: var(--ink);
+            margin-top: 2px;
+        }
+
         /* ── DRYING RECORD CARD ── */
         .dry-card {
             background: var(--white);
@@ -546,9 +592,12 @@
 </div>
 
 <div class="date-strip" style="gap:8px;">
-    <button type="button" class="btn btn-green" onclick="showTab('rolling')" style="padding:10px;">Rolling</button>
-    <button type="button" class="btn btn-amber" onclick="showTab('drying')" style="padding:10px;">
+    <button type="button" id="tabBtnRolling" class="btn btn-green tab-btn active-tab" onclick="showTab('rolling')" style="padding:10px;">Rolling</button>
+    <button type="button" id="tabBtnDrying" class="btn btn-amber tab-btn" onclick="showTab('drying')" style="padding:10px;">
         Drying <span th:text="'(' + ${pendingDryingCount} + ')'"></span>
+    </button>
+    <button type="button" id="tabBtnHistory" class="btn btn-slate tab-btn" onclick="showTab('history')" style="padding:10px;">
+        <i class="fas fa-history"></i> History
     </button>
 </div>
 
@@ -698,16 +747,15 @@
 
     <div th:if="${#lists.isEmpty(dryingRecords)}" class="empty-state">
         <div class="empty-icon"><i class="fas fa-wind"></i></div>
-        <p>No drying records for this date. Select a different date or complete rolling first.</p>
+        <p>No pending drying records for this date. Completed records can be viewed in History.</p>
     </div>
 
     <div th:each="d:${dryingRecords}" class="dry-card">
         <div class="dry-card-header">
             <span class="lot-badge" th:text="${d.lotNumber}"></span>
-            <span th:if="${d.dryingCompleted}" class="lot-badge" style="background:#2d6a4f; margin-left:8px;">Completed</span>
         </div>
         <div class="card-inner">
-            <form th:action="@{/mobile/update-drying}" method="post" th:attr="data-locked=${d.dryingCompleted}" onsubmit="return validateDrying(event,this)">
+            <form th:action="@{/mobile/update-drying}" method="post" onsubmit="return validateDrying(event,this)">
                 <input type="hidden" name="id" th:value="${d.id}">
                 <input type="hidden" name="redirectDate" th:value="${selectedDate}">
                 <input type="hidden" class="rolling-total-raw"
@@ -789,12 +837,128 @@
                 </div>
 
                 <button class="btn btn-amber submit-btn" type="submit">
-                    <i class="fas fa-save"></i> Update Record
-                </button>
-                <button class="btn btn-green edit-btn" type="button" style="display:none;" onclick="unlockDrying(this)">
-                    <i class="fas fa-pen"></i> Edit
+                    <i class="fas fa-save"></i> Submit Drying
                 </button>
             </form>
+        </div>
+    </div>
+</div>
+
+<div id="historyTab" class="tab">
+    <div class="status-banner history">
+        <div class="status-badge">
+            <div class="pulse-dot"></div>
+            Read-Only History
+        </div>
+        <h2>Rolling &amp; Drying History</h2>
+        <div class="date-display">
+            Showing last <span th:text="${#lists.size(rollingHistory)}">0</span> rolling(s) (max 10) &middot; Contact QA for corrections
+        </div>
+    </div>
+
+    <div th:if="${#lists.isEmpty(rollingHistory)}" class="empty-state">
+        <div class="empty-icon"><i class="fas fa-history"></i></div>
+        <p>No rolling history records available yet.</p>
+    </div>
+
+    <div th:each="h : ${rollingHistory}" class="card">
+        <div class="card-header" style="justify-content: space-between;">
+            <div style="display:flex; align-items:center; gap:10px;">
+                <div class="card-header-icon"><i class="fas fa-leaf"></i></div>
+                <div>
+                    <div class="card-header-title" th:text="${h.lotNumber != null and !h.lotNumber.isBlank() ? h.lotNumber : h.batchId}">LOT</div>
+                    <div style="font-size:11px; color:var(--slate);" th:text="${h.rollingDate != null ? h.rollingDate : h.entryDate}">Date</div>
+                </div>
+            </div>
+            <span th:if="${h.dryingCompleted}" class="lot-badge" style="background:#2d6a4f;">Completed</span>
+            <span th:unless="${h.dryingCompleted}" class="lot-badge">Drying Pending</span>
+        </div>
+
+        <div class="card-inner">
+            <div class="history-meta-grid">
+                <div class="history-meta-box">
+                    <div class="history-meta-label">Batch ID</div>
+                    <div class="history-meta-val" th:text="${h.batchId ?: '—'}">—</div>
+                </div>
+                <div class="history-meta-box">
+                    <div class="history-meta-label">Officer</div>
+                    <div class="history-meta-val" th:text="${h.officerName != null and !h.officerName.isBlank() ? h.officerName : (h.rollingOfficer ?: 'Unknown')}">Unknown</div>
+                </div>
+                <div class="history-meta-box">
+                    <div class="history-meta-label">Weight In / Out</div>
+                    <div class="history-meta-val"
+                         th:text="${#numbers.formatDecimal(h.weightIn ?: 0, 1, 2) + ' / ' + #numbers.formatDecimal(h.weightOut ?: 0, 1, 2) + ' kg'}">0.00 / 0.00 kg</div>
+                </div>
+                <div class="history-meta-box">
+                    <div class="history-meta-label">Process Excess</div>
+                    <div class="history-meta-val"
+                         th:text="${#numbers.formatDecimal(h.processLoss ?: 0, 1, 2) + ' kg'}">0.00 kg</div>
+                </div>
+            </div>
+
+            <div class="dhool-breakdown" style="background:#f0fdf4; border-color:rgba(45,106,79,.15);">
+                <div class="dhool-breakdown-title" style="color:var(--forest);">
+                    <i class="fas fa-sync-alt" style="margin-right:5px;"></i>Rolling Breakdown (kg)
+                </div>
+                <div class="dhool-grid">
+                    <div class="dhool-item" style="border-color:rgba(45,106,79,.12);">
+                        <span class="dhool-item-label" style="color:var(--leaf);">Dhool 1</span>
+                        <span class="dhool-item-value" th:text="${#numbers.formatDecimal(h.dhool1 ?: 0, 1, 2)}">0.00</span>
+                    </div>
+                    <div class="dhool-item" style="border-color:rgba(45,106,79,.12);">
+                        <span class="dhool-item-label" style="color:var(--leaf);">Dhool 2</span>
+                        <span class="dhool-item-value" th:text="${#numbers.formatDecimal(h.dhool2 ?: 0, 1, 2)}">0.00</span>
+                    </div>
+                    <div class="dhool-item" style="border-color:rgba(45,106,79,.12);">
+                        <span class="dhool-item-label" style="color:var(--leaf);">Dhool 3</span>
+                        <span class="dhool-item-value" th:text="${#numbers.formatDecimal(h.dhool3 ?: 0, 1, 2)}">0.00</span>
+                    </div>
+                    <div class="dhool-item" style="border-color:rgba(45,106,79,.12);">
+                        <span class="dhool-item-label" style="color:var(--leaf);">Big Bulk</span>
+                        <span class="dhool-item-value" th:text="${#numbers.formatDecimal(h.bigBulk ?: 0, 1, 2)}">0.00</span>
+                    </div>
+                </div>
+            </div>
+
+            <div th:if="${h.dryingCompleted}" class="dhool-breakdown" style="margin-bottom:0;">
+                <div class="dhool-breakdown-title">
+                    <i class="fas fa-fire" style="margin-right:5px;"></i>Drying Processed Data
+                </div>
+                <div class="history-meta-grid" style="margin-bottom:8px;">
+                    <div class="history-meta-box" style="background:#fff; border-color:rgba(231,111,46,.15);">
+                        <div class="history-meta-label">Inlet / Outlet Temp</div>
+                        <div class="history-meta-val"
+                             th:text="${(h.inletTemperature != null ? h.inletTemperature : 0) + '°C / ' + (h.outletTemperature != null ? h.outletTemperature : 0) + '°C'}">—</div>
+                    </div>
+                    <div class="history-meta-box" style="background:#fff; border-color:rgba(231,111,46,.15);">
+                        <div class="history-meta-label">Dry Loss</div>
+                        <div class="history-meta-val"
+                             th:text="${#numbers.formatDecimal(h.dryLoss ?: 0, 1, 2) + ' kg'}">0.00 kg</div>
+                    </div>
+                </div>
+                <div class="dhool-grid" style="margin-bottom:8px;">
+                    <div class="dhool-item">
+                        <span class="dhool-item-label">D1 Dry / Moist</span>
+                        <span class="dhool-item-value"
+                              th:text="${#numbers.formatDecimal(h.dryD1 ?: 0, 1, 2) + ' kg (' + #numbers.formatDecimal(h.moistureD1 ?: 0, 1, 1) + '%)'}">0.00</span>
+                    </div>
+                    <div class="dhool-item">
+                        <span class="dhool-item-label">D2 Dry / Moist</span>
+                        <span class="dhool-item-value"
+                              th:text="${#numbers.formatDecimal(h.dryD2 ?: 0, 1, 2) + ' kg (' + #numbers.formatDecimal(h.moistureD2 ?: 0, 1, 1) + '%)'}">0.00</span>
+                    </div>
+                    <div class="dhool-item">
+                        <span class="dhool-item-label">D3 Dry / Moist</span>
+                        <span class="dhool-item-value"
+                              th:text="${#numbers.formatDecimal(h.dryD3 ?: 0, 1, 2) + ' kg (' + #numbers.formatDecimal(h.moistureD3 ?: 0, 1, 1) + '%)'}">0.00</span>
+                    </div>
+                    <div class="dhool-item">
+                        <span class="dhool-item-label">BB Dry / Moist</span>
+                        <span class="dhool-item-value"
+                              th:text="${#numbers.formatDecimal(h.dryBigBulk ?: 0, 1, 2) + ' kg (' + #numbers.formatDecimal(h.moistureBB ?: 0, 1, 1) + '%)'}">0.00</span>
+                    </div>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -824,9 +988,14 @@ function toggleCustomOfficer() {
     }
 }
 
-        function showTab(name) {
+    function showTab(name) {
         document.getElementById('rollingTab').classList.toggle('active', name === 'rolling');
         document.getElementById('dryingTab').classList.toggle('active', name === 'drying');
+        document.getElementById('historyTab').classList.toggle('active', name === 'history');
+
+        document.getElementById('tabBtnRolling').classList.toggle('active-tab', name === 'rolling');
+        document.getElementById('tabBtnDrying').classList.toggle('active-tab', name === 'drying');
+        document.getElementById('tabBtnHistory').classList.toggle('active-tab', name === 'history');
     }
 
     function applyDateFilter() {
@@ -834,7 +1003,9 @@ function toggleCustomOfficer() {
         if (d) {
             document.getElementById('hiddenSelectedDate').value = d;
             document.getElementById('activeDateLabel').innerText = 'Date: ' + d;
-                        const tab = document.getElementById('dryingTab').classList.contains('active') ? '&tab=drying' : '';
+            let tab = '';
+            if (document.getElementById('dryingTab').classList.contains('active')) tab = '&tab=drying';
+            else if (document.getElementById('historyTab').classList.contains('active')) tab = '&tab=history';
             window.location.href = '/mobile/rolling_dashboard?date=' + d + tab;
         }
     }
@@ -903,20 +1074,6 @@ function toggleCustomOfficer() {
         });
         calcRolling();
     }
-    function lockDryingForm(f) {
-    f.querySelectorAll('input:not([type=hidden])').forEach(i => { if (!i.classList.contains('readonly')) i.readOnly = true; });
-    f.querySelector('.submit-btn').style.display = 'none';
-    f.querySelector('.edit-btn').style.display = 'flex';
-}
-function unlockDrying(btn) {
-    const f = btn.closest('form');
-    f.querySelectorAll('input:not([type=hidden])').forEach(i => { if (!i.classList.contains('readonly')) i.readOnly = false; });
-    f.querySelector('.submit-btn').style.display = 'flex';
-    btn.style.display = 'none';
-}
-document.addEventListener('DOMContentLoaded', function () {
-    document.querySelectorAll('form[data-locked="true"]').forEach(lockDryingForm);
-});
 
     function calcRolling() {
         let w  = Math.round((parseFloat(document.getElementById('weightIn').value) || 0) * 100) / 100;
@@ -1049,11 +1206,13 @@ document.addEventListener('DOMContentLoaded', function () {
         return true;
     }
 
-    // Auto-switch to Drying tab if returning from a successful rolling submission
+    // Auto-switch tab based on URL query parameters
     document.addEventListener("DOMContentLoaded", function() {
         const urlParams = new URLSearchParams(window.location.search);
 
-              if (urlParams.has('success') || urlParams.has('success_drying') || urlParams.get('tab') === 'drying') {
+        if (urlParams.get('tab') === 'history') {
+            showTab('history');
+        } else if (urlParams.has('success') || urlParams.has('success_drying') || urlParams.get('tab') === 'drying') {
             showTab('drying');
         }
     });

@@ -65,54 +65,75 @@ public class ProductionController {
 
     private double nz(Double v) { return v != null ? v : 0.0; }
 
-    // Finds any StockProduction lot(s) this batch's lot number belongs to — handles both
-    // today's 1:1 consolidation and future " + "-joined multi-batch lots — and recalculates
-    // that lot's grade totals from scratch off the CURRENT state of its source batch(es).
-    // REJECTED batches are excluded from the recalculation, which is what makes rejecting
-    // an already-consolidated batch immediately deduct its tea from the stock lot.
-    private void resyncStockProductionLot(String batchLotNumber) {
-        if (batchLotNumber == null) return;
-        for (StockProduction lot : stockProductionRepo.findAll()) {
-            String[] sourceLots = lot.getLotNumber().split("\\s*\\+\\s*");
-            boolean matches = Arrays.stream(sourceLots).anyMatch(s -> s.trim().equals(batchLotNumber));
-            if (matches) recalculateStockLotTotals(lot, sourceLots);
+    // Adjusts an existing StockProduction lot when one of its batches is rejected on /production.
+    // Preserves any grade breakdowns edited independently on /stock-production by subtracting
+    // only the rejected batch's own amounts rather than wiping grades to 0.
+    private void adjustStockLotOnBatchRejection(StockProduction lot, ProductionBatch rejectedBatch) {
+        if (lot == null || rejectedBatch == null) return;
+
+        double rejectedActual = nz(rejectedBatch.getActualMadeTea());
+        List<ProductionBatch> remainingLinked = productionRepo.findAllByStockProductionId(lot.getId()).stream()
+                .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
+                .collect(Collectors.toList());
+
+        double newTotal;
+        if (!remainingLinked.isEmpty()) {
+            newTotal = roundToTwoDecimals(remainingLinked.stream()
+                    .mapToDouble(b -> nz(b.getActualMadeTea()))
+                    .sum());
+        } else {
+            newTotal = Math.max(0.0, roundToTwoDecimals(nz(lot.getTotal()) - rejectedActual));
         }
+
+        lot.setOp1(Math.max(0.0, roundToTwoDecimals(nz(lot.getOp1()) - nz(rejectedBatch.getOp1()))));
+        lot.setOpa(Math.max(0.0, roundToTwoDecimals(nz(lot.getOpa()) - nz(rejectedBatch.getOpa()))));
+        lot.setBop1(Math.max(0.0, roundToTwoDecimals(nz(lot.getBop1()) - nz(rejectedBatch.getBop1()))));
+        lot.setPekoe(Math.max(0.0, roundToTwoDecimals(nz(lot.getPekoe()) - nz(rejectedBatch.getPekoe()))));
+        lot.setBop(Math.max(0.0, roundToTwoDecimals(nz(lot.getBop()) - nz(rejectedBatch.getBop()))));
+        lot.setBopf(Math.max(0.0, roundToTwoDecimals(nz(lot.getBopf()) - nz(rejectedBatch.getBopf()))));
+        lot.setEb(Math.max(0.0, roundToTwoDecimals(nz(lot.getEb()) - nz(rejectedBatch.getEb()))));
+        lot.setFfsp(Math.max(0.0, roundToTwoDecimals(nz(lot.getFfsp()) - nz(rejectedBatch.getFfsp()))));
+        lot.setFfexs(Math.max(0.0, roundToTwoDecimals(nz(lot.getFfexs()) - nz(rejectedBatch.getFfexs()))));
+        lot.setBop1A(Math.max(0.0, roundToTwoDecimals(nz(lot.getBop1A()) - nz(rejectedBatch.getBop1A()))));
+        lot.setDust(Math.max(0.0, roundToTwoDecimals(nz(lot.getDust()) - nz(rejectedBatch.getDust()))));
+        lot.setBm(Math.max(0.0, roundToTwoDecimals(nz(lot.getBm()) - nz(rejectedBatch.getBm()))));
+        lot.setBp(Math.max(0.0, roundToTwoDecimals(nz(lot.getBp()) - nz(rejectedBatch.getBp()))));
+        lot.setRefusedTea(Math.max(0.0, roundToTwoDecimals(nz(lot.getRefusedTea()) - nz(rejectedBatch.getRefusedTea()))));
+        lot.setTotal(newTotal);
+
+        if (nz(lot.getNotTestedQty()) > 0) {
+            lot.setNotTestedQty(Math.max(0.0, roundToTwoDecimals(nz(lot.getNotTestedQty()) - rejectedActual)));
+        }
+        if (nz(lot.getTestedQty()) > newTotal) {
+            lot.setTestedQty(newTotal);
+        }
+        stockProductionRepo.save(lot);
     }
 
-    private void recalculateStockLotTotals(StockProduction lot, String[] sourceLotNumbers) {
-        double op1=0, opa=0, bop1=0, pekoe=0, bop=0, bopf=0, eb=0, ffsp=0, ffexs=0, bop1a=0, dust=0, bm=0, bp=0, refuse=0, total=0;
-        for (String sourceLot : sourceLotNumbers) {
-            List<ProductionBatch> batchesForSource = productionRepo.findAllByLotNumber(sourceLot.trim());
-            if (batchesForSource == null || batchesForSource.isEmpty()) continue;
-            for (ProductionBatch b : batchesForSource) {
-                if (b == null || "REJECTED".equals(b.getStatus())) continue;
-                op1 += nz(b.getOp1()); opa += nz(b.getOpa()); bop1 += nz(b.getBop1());
-                pekoe += nz(b.getPekoe()); bop += nz(b.getBop()); bopf += nz(b.getBopf());
-                eb += nz(b.getEb()); ffsp += nz(b.getFfsp()); ffexs += nz(b.getFfexs());
-                bop1a += nz(b.getBop1A());
-                dust += nz(b.getDust()); bm += nz(b.getBm()); bp += nz(b.getBp());
-                refuse += nz(b.getRefusedTea()); total += nz(b.getActualMadeTea());
+    // Legacy fallback for batches consolidated before stockProductionId existed.
+    private void resyncStockProductionLot(String batchLotNumber, ProductionBatch rejectedBatch) {
+        if (batchLotNumber == null) return;
+        for (StockProduction lot : stockProductionRepo.findAll()) {
+            if (lot.getLotNumber() == null) continue;
+            String[] sourceLots = lot.getLotNumber().split("\\s*\\+\\s*");
+            boolean matches = Arrays.stream(sourceLots).anyMatch(s -> s.trim().equals(batchLotNumber.trim()));
+            if (matches) {
+                adjustStockLotOnBatchRejection(lot, rejectedBatch);
             }
         }
-        lot.setOp1(roundToTwoDecimals(op1)); lot.setOpa(roundToTwoDecimals(opa));
-        lot.setBop1(roundToTwoDecimals(bop1)); lot.setPekoe(roundToTwoDecimals(pekoe));
-        lot.setBop(roundToTwoDecimals(bop)); lot.setBopf(roundToTwoDecimals(bopf));
-        lot.setEb(roundToTwoDecimals(eb)); lot.setFfsp(roundToTwoDecimals(ffsp));
-        lot.setFfexs(roundToTwoDecimals(ffexs));lot.setBop1A(roundToTwoDecimals(bop1a)); lot.setDust(roundToTwoDecimals(dust));
-        lot.setBm(roundToTwoDecimals(bm)); lot.setBp(roundToTwoDecimals(bp));
-        lot.setRefusedTea(roundToTwoDecimals(refuse)); lot.setTotal(roundToTwoDecimals(total));
-        stockProductionRepo.save(lot);
     }
 
     @GetMapping("/api/stock/view-pdf/{id}")
     @ResponseBody
     public ResponseEntity<Resource> viewPdf(@PathVariable Long id, HttpSession session) {
-        if (session.getAttribute("username") == null) {
-            return ResponseEntity.status(401).build();
-        }
         StockProduction lot = stockProductionRepo.findById(id).orElse(null);
         if (lot == null || lot.getPdfReportPath() == null || lot.getPdfReportPath().isEmpty()) {
             return ResponseEntity.notFound().build();
+        }
+        boolean isLoggedIn = session.getAttribute("username") != null;
+        boolean isPublicApprovedLot = "APPROVED".equalsIgnoreCase(lot.getStatus());
+        if (!isLoggedIn && !isPublicApprovedLot) {
+            return ResponseEntity.status(401).build();
         }
 
         Path path = Paths.get(lot.getPdfReportPath());
@@ -276,6 +297,10 @@ public class ProductionController {
                     && (contentType == null || !contentType.equalsIgnoreCase("application/pdf"))) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "message", "Only PDF files are allowed"));
             }
+            if (safeName.length() > 120) {
+                String ext = safeName.toLowerCase().endsWith(".pdf") ? ".pdf" : "";
+                safeName = safeName.substring(0, 120 - ext.length()) + ext;
+            }
 
             Path uploadPath = Paths.get(UPLOAD_DIR).toAbsolutePath().normalize();
             if (!Files.exists(uploadPath)) Files.createDirectories(uploadPath);
@@ -305,6 +330,11 @@ public class ProductionController {
             return ResponseEntity.internalServerError().body(Map.of(
                     "success", false,
                     "message", "Error saving file: " + e.getMessage()
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(Map.of(
+                    "success", false,
+                    "message", "Upload failed: " + (e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName())
             ));
         }
     }
@@ -490,66 +520,91 @@ public class ProductionController {
                                 + String.join(", ", missingActual));
             }
 
-            StockProduction lot = new StockProduction();
-            lot.setCreatedDate(LocalDate.now());
-
             LinkedHashSet<String> distinctLotNumbers = new LinkedHashSet<>();
             for (ProductionBatch b : batches) {
-                distinctLotNumbers.add(b.getLotNumber());
+                if (b.getLotNumber() != null && !b.getLotNumber().isBlank()) {
+                    distinctLotNumbers.add(b.getLotNumber().trim());
+                }
+            }
+            if (distinctLotNumbers.isEmpty()) {
+                return ResponseEntity.badRequest().body("Selected batches are missing a lot number.");
             }
             String targetLotNumber = String.join(" + ", distinctLotNumbers);
-            if (stockProductionRepo.findByLotNumber(targetLotNumber).isPresent()) {
-                return ResponseEntity.badRequest().body(
-                        "Stock Production lot already exists for lot number: " + targetLotNumber);
+
+            Optional<StockProduction> existingOpt = stockProductionRepo.findByLotNumber(targetLotNumber);
+            StockProduction lot;
+            boolean mergingIntoExisting = existingOpt.isPresent();
+            if (mergingIntoExisting) {
+                lot = existingOpt.get();
+                if ("REJECTED".equals(lot.getStatus())) {
+                    return ResponseEntity.badRequest().body(
+                            "Cannot add batches to lot " + targetLotNumber + " because it is REJECTED in Stock Production.");
+                }
+            } else {
+                lot = new StockProduction();
+                lot.setCreatedDate(LocalDate.now());
+                lot.setLotNumber(targetLotNumber);
+                lot.setOp1(0.0); lot.setOpa(0.0); lot.setBop1(0.0); lot.setPekoe(0.0);
+                lot.setBop(0.0); lot.setBopf(0.0); lot.setEb(0.0); lot.setFfsp(0.0);
+                lot.setFfexs(0.0); lot.setBop1A(0.0); lot.setDust(0.0); lot.setBm(0.0); lot.setBp(0.0);
+                lot.setRefusedTea(0.0);
+                lot.setTotal(0.0);
             }
-            lot.setLotNumber(targetLotNumber);
 
-            double runningTotalActual = 0;
-
-            lot.setOp1(0.0); lot.setOpa(0.0); lot.setBop1(0.0); lot.setPekoe(0.0);
-            lot.setBop(0.0); lot.setBopf(0.0); lot.setEb(0.0); lot.setFfsp(0.0);
-            lot.setFfexs(0.0); lot.setBop1A(0.0); lot.setDust(0.0); lot.setBm(0.0); lot.setBp(0.0);
-            lot.setRefusedTea(0.0);
+            double addedActual = 0;
+            double addOp1 = 0, addOpa = 0, addBop1 = 0, addPekoe = 0, addBop = 0, addBopf = 0;
+            double addEb = 0, addFfsp = 0, addFfexs = 0, addBop1a = 0, addDust = 0, addBm = 0, addBp = 0, addRefuse = 0;
 
             for (ProductionBatch b : batches) {
-                lot.setOp1(lot.getOp1() + (b.getOp1() != null ? b.getOp1() : 0));
-                lot.setOpa(lot.getOpa() + (b.getOpa() != null ? b.getOpa() : 0));
-                lot.setBop1(lot.getBop1() + (b.getBop1() != null ? b.getBop1() : 0));
-                lot.setPekoe(lot.getPekoe() + (b.getPekoe() != null ? b.getPekoe() : 0));
-                lot.setBop(lot.getBop() + (b.getBop() != null ? b.getBop() : 0));
-                lot.setBopf(lot.getBopf() + (b.getBopf() != null ? b.getBopf() : 0));
-                lot.setEb(lot.getEb() + (b.getEb() != null ? b.getEb() : 0));
-                lot.setFfsp(lot.getFfsp() + (b.getFfsp() != null ? b.getFfsp() : 0));
-                lot.setFfexs(lot.getFfexs() + (b.getFfexs() != null ? b.getFfexs() : 0));
-                lot.setBop1A(lot.getBop1A() + (b.getBop1A() != null ? b.getBop1A() : 0));
-                lot.setDust(lot.getDust() + (b.getDust() != null ? b.getDust() : 0));
-                lot.setBm(lot.getBm() + (b.getBm() != null ? b.getBm() : 0));
-                lot.setBp(lot.getBp() + (b.getBp() != null ? b.getBp() : 0));
-                lot.setRefusedTea(lot.getRefusedTea() + (b.getRefusedTea() != null ? b.getRefusedTea() : 0));
-
-                runningTotalActual += (b.getActualMadeTea() != null ? b.getActualMadeTea() : 0);
-
-                b.setStatus("CONSOLIDATED");
+                addOp1 += nz(b.getOp1());
+                addOpa += nz(b.getOpa());
+                addBop1 += nz(b.getBop1());
+                addPekoe += nz(b.getPekoe());
+                addBop += nz(b.getBop());
+                addBopf += nz(b.getBopf());
+                addEb += nz(b.getEb());
+                addFfsp += nz(b.getFfsp());
+                addFfexs += nz(b.getFfexs());
+                addBop1a += nz(b.getBop1A());
+                addDust += nz(b.getDust());
+                addBm += nz(b.getBm());
+                addBp += nz(b.getBp());
+                addRefuse += nz(b.getRefusedTea());
+                addedActual += nz(b.getActualMadeTea());
             }
 
-            lot.setTotal(roundToTwoDecimals(runningTotalActual));
+            lot.setOp1(roundToTwoDecimals(nz(lot.getOp1()) + addOp1));
+            lot.setOpa(roundToTwoDecimals(nz(lot.getOpa()) + addOpa));
+            lot.setBop1(roundToTwoDecimals(nz(lot.getBop1()) + addBop1));
+            lot.setPekoe(roundToTwoDecimals(nz(lot.getPekoe()) + addPekoe));
+            lot.setBop(roundToTwoDecimals(nz(lot.getBop()) + addBop));
+            lot.setBopf(roundToTwoDecimals(nz(lot.getBopf()) + addBopf));
+            lot.setEb(roundToTwoDecimals(nz(lot.getEb()) + addEb));
+            lot.setFfsp(roundToTwoDecimals(nz(lot.getFfsp()) + addFfsp));
+            lot.setFfexs(roundToTwoDecimals(nz(lot.getFfexs()) + addFfexs));
+            lot.setBop1A(roundToTwoDecimals(nz(lot.getBop1A()) + addBop1a));
+            lot.setDust(roundToTwoDecimals(nz(lot.getDust()) + addDust));
+            lot.setBm(roundToTwoDecimals(nz(lot.getBm()) + addBm));
+            lot.setBp(roundToTwoDecimals(nz(lot.getBp()) + addBp));
+            lot.setRefusedTea(roundToTwoDecimals(nz(lot.getRefusedTea()) + addRefuse));
+            lot.setTotal(roundToTwoDecimals(nz(lot.getTotal()) + addedActual));
 
-            lot.setOp1(roundToTwoDecimals(lot.getOp1()));
-            lot.setOpa(roundToTwoDecimals(lot.getOpa()));
-            lot.setBop1(roundToTwoDecimals(lot.getBop1()));
-            lot.setPekoe(roundToTwoDecimals(lot.getPekoe()));
-            lot.setBop(roundToTwoDecimals(lot.getBop()));
-            lot.setBopf(roundToTwoDecimals(lot.getBopf()));
-            lot.setEb(roundToTwoDecimals(lot.getEb()));
-            lot.setFfsp(roundToTwoDecimals(lot.getFfsp()));
-            lot.setFfexs(roundToTwoDecimals(lot.getFfexs()));
-            lot.setBop1A(roundToTwoDecimals(lot.getBop1A()));
-            lot.setDust(roundToTwoDecimals(lot.getDust()));
-            lot.setBm(roundToTwoDecimals(lot.getBm()));
-            lot.setBp(roundToTwoDecimals(lot.getBp()));
-            lot.setRefusedTea(roundToTwoDecimals(lot.getRefusedTea()));
+            if (mergingIntoExisting) {
+                if (nz(lot.getTestedQty()) > 0 || nz(lot.getNotTestedQty()) > 0) {
+                    lot.setNotTestedQty(roundToTwoDecimals(nz(lot.getNotTestedQty()) + addedActual));
+                }
+                if ("APPROVED".equals(lot.getStatus())) {
+                    lot.setStatus(lot.getPdfReportPath() != null && !lot.getPdfReportPath().isBlank()
+                            ? "TESTED" : "NOT TESTED");
+                }
+            }
 
-            stockProductionRepo.save(lot);
+            lot = stockProductionRepo.save(lot);
+
+            for (ProductionBatch b : batches) {
+                b.setStatus("CONSOLIDATED");
+                b.setStockProductionId(lot.getId());
+            }
             productionRepo.saveAll(batches);
 
             return ResponseEntity.ok("Success");
@@ -596,10 +651,22 @@ public class ProductionController {
     public String rejectBatch(@RequestParam Long id, @RequestParam String note, HttpSession session) {
         if (session.getAttribute("username") == null) return "redirect:/login";
         ProductionBatch batch = productionRepo.findById(id).orElseThrow();
+        boolean wasConsolidated = "CONSOLIDATED".equals(batch.getStatus()) || batch.getStockProductionId() != null;
+        Long linkedStockId = batch.getStockProductionId();
+
         batch.setStatus("REJECTED");
         batch.setRejectNote(note);
+        batch.setStockProductionId(null);
         productionRepo.save(batch);
-        resyncStockProductionLot(batch.getLotNumber());   // ADD THIS LINE
+
+        if (wasConsolidated) {
+            if (linkedStockId != null) {
+                stockProductionRepo.findById(linkedStockId)
+                        .ifPresent(lot -> adjustStockLotOnBatchRejection(lot, batch));
+            } else {
+                resyncStockProductionLot(batch.getLotNumber(), batch);
+            }
+        }
         return "redirect:/production?rejected";
     }
 
@@ -652,7 +719,9 @@ public class ProductionController {
 
 
     @GetMapping("/trace/invoice/{invoiceNumber}")
-    public String traceMasterInvoice(@PathVariable String invoiceNumber, Model model) {
+    public String traceMasterInvoice(@PathVariable String invoiceNumber,
+                                     @RequestParam(value = "scan", required = false) String scan,
+                                     Model model) {
         List<Blending> blendItems = blendingRepo.findByInvoiceNumber(invoiceNumber);
 
         if (blendItems.isEmpty()) {
@@ -660,9 +729,10 @@ public class ProductionController {
         }
 
         String encodedInvoice = UriUtils.encodePathSegment(invoiceNumber, StandardCharsets.UTF_8);
-        String traceUrl = baseUrl + "/trace/invoice/" + encodedInvoice;
+        String traceUrl = baseUrl + "/trace/invoice/" + encodedInvoice + "?scan=1";
         String qrCode = QRGenerator.generateQRBase64(traceUrl, 400, 400);
         model.addAttribute("qrCode", qrCode);
+        model.addAttribute("showQr", scan == null);
 
         model.addAttribute("invoiceNumber", invoiceNumber);
         model.addAttribute("buyer", blendItems.get(0).getBuyerInfo());
@@ -698,49 +768,33 @@ public class ProductionController {
                     node.put("displayLotNumber", displayLot);
 
                     // Build a lightweight list of constituent production batches with richer metadata
+                    List<ProductionBatch> resolvedSourceBatches = resolveBatchesForStockLot(stockLot);
                     List<Map<String, Object>> stockBatchesInfo = new ArrayList<>();
-                    for (String sourceLot : stockLot.getLotNumber().split("\\s*\\+\\s*")) {
-                        List<ProductionBatch> subs = productionRepo.findAllByLotNumber(sourceLot.trim());
-                        if (subs != null) {
-                            for (ProductionBatch b : subs) {
-                                if (b == null) continue;
+                    for (ProductionBatch b : resolvedSourceBatches) {
+                        // Keep both a normalized single-token label for display and the full lot string
+                        String lotSingle = Arrays.stream(b.getLotNumber().split("\\s*\\+\\s*"))
+                                .map(String::trim)
+                                .filter(s -> !s.isEmpty())
+                                .findFirst()
+                                .orElse(b.getLotNumber());
 
-                                // Keep both a normalized single-token label for display and the full lot string
-                                String lotSingle = Arrays.stream(b.getLotNumber().split("\\s*\\+\\s*"))
-                                        .map(String::trim)
-                                        .filter(s -> !s.isEmpty())
-                                        .findFirst()
-                                        .orElse(b.getLotNumber());
-
-                                Map<String, Object> sbInfo = new HashMap<>();
-                                sbInfo.put("id", b.getId());                         // DB id (useful for fetching contributions)
-                                sbInfo.put("lotNumber", lotSingle);                   // short display token (e.g. "112EST")
-                                sbInfo.put("lotNumberFull", b.getLotNumber());       // full stored lot string (may contain "+")
-                                if (b.getProductionId() != null && !b.getProductionId().isBlank()) {
-                                    sbInfo.put("productionId", b.getProductionId()); // gate/weighing batch id if available
-                                }
-                                String s = b.getStatus();
-                                // Do not expose the literal "CONSOLIDATED" to the UI; only show meaningful statuses
-                                if (s != null && !"CONSOLIDATED".equalsIgnoreCase(s)) {
-                                    sbInfo.put("status", s);
-                                }
-                                stockBatchesInfo.add(sbInfo);
-                            }
+                        Map<String, Object> sbInfo = new HashMap<>();
+                        sbInfo.put("id", b.getId());                         // DB id (useful for fetching contributions)
+                        sbInfo.put("lotNumber", lotSingle);                   // short display token (e.g. "112EST")
+                        sbInfo.put("lotNumberFull", b.getLotNumber());       // full stored lot string (may contain "+")
+                        if (b.getProductionId() != null && !b.getProductionId().isBlank()) {
+                            sbInfo.put("productionId", b.getProductionId()); // gate/weighing batch id if available
                         }
+                        String s = b.getStatus();
+                        // Do not expose the literal "CONSOLIDATED" to the UI; only show meaningful statuses
+                        if (s != null && !"CONSOLIDATED".equalsIgnoreCase(s)) {
+                            sbInfo.put("status", s);
+                        }
+                        stockBatchesInfo.add(sbInfo);
                     }
                     node.put("stockBatches", stockBatchesInfo.isEmpty() ? null : stockBatchesInfo);
 
                     // Farmer contributions based on the resolved source batches (Actual Made Tea if present)
-                    // We need the full ProductionBatch list for calculating contributions
-                    List<ProductionBatch> resolvedSourceBatches = new ArrayList<>();
-                    for (String sourceLot : stockLot.getLotNumber().split("\\s*\\+\\s*")) {
-                        List<ProductionBatch> subs = productionRepo.findAllByLotNumber(sourceLot.trim());
-                        if (subs != null && !subs.isEmpty()) {
-                            subs.stream()
-                                    .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
-                                    .forEach(resolvedSourceBatches::add);
-                        }
-                    }
                     List<FarmerContribution> lotContributions = contributionService.getLotContributionsByActualMadeTea(resolvedSourceBatches);
                     double lineQty = item.getQuantity() != null ? item.getQuantity() : 0.0;
                     List<Map<String, Object>> scaledContributions = new ArrayList<>();
@@ -878,12 +932,31 @@ public class ProductionController {
         if (lot == null) {
             return ResponseEntity.notFound().build();
         }
-        List<ProductionBatch> sourceBatches = new ArrayList<>();
-        for (String sourceLot : lot.getLotNumber().split("\\s*\\+\\s*")) {
-            List<ProductionBatch> list = productionRepo.findAllByLotNumber(sourceLot.trim());
-            if (list != null && !list.isEmpty()) sourceBatches.addAll(list);
-        }
+        List<ProductionBatch> sourceBatches = resolveBatchesForStockLot(lot);
         return ResponseEntity.ok(contributionService.getLotContributionsByActualMadeTea(sourceBatches));
+    }
+
+    private List<ProductionBatch> resolveBatchesForStockLot(StockProduction lot) {
+        if (lot == null) return List.of();
+        List<ProductionBatch> linked = productionRepo.findAllByStockProductionId(lot.getId()).stream()
+                .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
+                .collect(Collectors.toList());
+        if (!linked.isEmpty()) {
+            return linked;
+        }
+        // Legacy fallback for lots created before stockProductionId existed
+        List<ProductionBatch> resolved = new ArrayList<>();
+        if (lot.getLotNumber() != null) {
+            for (String sourceLot : lot.getLotNumber().split("\\s*\\+\\s*")) {
+                List<ProductionBatch> list = productionRepo.findAllByLotNumber(sourceLot.trim());
+                if (list != null) {
+                    list.stream()
+                            .filter(b -> b != null && !"REJECTED".equals(b.getStatus()))
+                            .forEach(resolved::add);
+                }
+            }
+        }
+        return resolved;
     }
 
     @GetMapping("/api/production/{id}/contributions")

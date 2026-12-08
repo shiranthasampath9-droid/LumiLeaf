@@ -208,7 +208,7 @@
                             <!-- Row 1: PDF Uploader Tool & Document Review Link -->
                             <div class="d-flex align-items-center justify-content-end gap-2 actions-row flex-nowrap">
                                 <form class="compact-upload-wrapper mb-0">
-                                    <input type="file" name="file" class="form-control form-control-sm compact-file-input" required>
+                                    <input type="file" name="file" accept=".pdf,application/pdf" class="form-control form-control-sm compact-file-input" required>
                                     <!-- ── FIX (stock_production.html #5): added th:data-id so the JS can reliably
                                          identify which lot this upload belongs to. Previously the JS tried to
                                          regex-parse a numeric ID out of this form's `action` attribute, but the
@@ -539,6 +539,18 @@
         }
     }
 
+    async function parseJsonSafely(response) {
+        const text = await response.text();
+        if (!text || text.trim() === '') {
+            throw new Error(`Server returned an empty response (HTTP ${response.status}).`);
+        }
+        try {
+            return JSON.parse(text);
+        } catch (e) {
+            throw new Error(`Unexpected response from server (HTTP ${response.status}). Please refresh or log in again.`);
+        }
+    }
+
     // ✅ FIX #4: SINGLE executePostStatusUpdate() function with fetch (DUPLICATE REMOVED)
     function executePostStatusUpdate(id, status, remark) {
         fetch('/api/stock/update-status', {
@@ -552,7 +564,7 @@
                 'remark': remark
             })
         })
-        .then(response => response.json())
+        .then(parseJsonSafely)
         .then(data => {
             if (data.success) {
                 Swal.fire({
@@ -615,11 +627,15 @@
         const formData = new FormData();
         formData.append('file', file);
 
+        const originalHtml = button.innerHTML;
+        button.disabled = true;
+        button.innerHTML = '<i class="fas fa-spinner fa-spin me-1"></i> Uploading';
+
         fetch(`/api/stock/upload-pdf/${lotId}`, {
             method: 'POST',
             body: formData
         })
-        .then(response => response.json())
+        .then(parseJsonSafely)
         .then(data => {
             if (data.success) {
                 Swal.fire({
@@ -645,6 +661,10 @@
                 title: 'Error',
                 text: 'An error occurred during upload: ' + error.message
             });
+        })
+        .finally(() => {
+            button.disabled = false;
+            button.innerHTML = originalHtml;
         });
     }
 

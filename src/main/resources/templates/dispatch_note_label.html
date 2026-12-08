@@ -27,12 +27,27 @@
         .lot-line { margin-top: 6px; font-weight: 700; font-size: 1.05rem; }
         .site-line { font-size: 0.75rem; margin-top: 8px; color: #333; }
 
-        @media print {
-            body { background: white; padding: 0; }
-            .controls-card, .no-print { display: none !important; }
-            .label-sheet { gap: 10px; }
-            .dispatch-label { break-inside: avoid; page-break-inside: avoid; }
-        }
+      @page { size: 3.988in 2in; margin: 0; }
+@media print {
+    html, body { background: white; padding: 0; margin: 0; }
+    .controls-card, .no-print { display: none !important; }
+    .label-sheet { display: block; gap: 0; }
+    .dispatch-label {
+        width: 3.9in; height: 1.9in;
+        margin: 0.04in auto; padding: 0.06in 0.12in;
+        border-radius: 8px;
+        overflow: hidden;
+        break-inside: avoid; page-break-inside: avoid;
+        page-break-after: always;
+    }
+    .dispatch-label:last-child { page-break-after: auto; }
+    .dispatch-label h5 { font-size: 14px; margin-bottom: 0; }
+    .dispatch-label h6 { font-size: 12px; margin-bottom: 3px; }
+    .weight-row { font-size: 11px; margin-bottom: 0; }
+    .invoice-line { font-size: 11px; margin-top: 3px; }
+    .lot-line { font-size: 11px !important; margin-top: 2px; }
+    .site-line { font-size: 9px; margin-top: 2px; }
+}
     </style>
     <div th:replace="~{fragments/pwa-head :: pwaHead}"></div>
 </head>
