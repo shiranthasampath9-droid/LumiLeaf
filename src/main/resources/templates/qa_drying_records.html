@@ -624,6 +624,13 @@
                                     <i class="fas fa-pen"></i>
                                 </button>
                             </th:block>
+                            <th:block th:unless="${record.status == 'DRYING' or record.status == 'APPROVED'}">
+                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                        th:data-id="${record.id}" onclick="openBatchLotEdit(this.dataset.id)"
+                                        title="Edit Batch No / Lot ID">
+                                    <i class="fas fa-pen"></i>
+                                </button>
+                            </th:block>
 
                             <form th:if="${record.status == 'DRYING'}"
                                   th:action="@{/qa/drying/reset}" method="post" class="d-inline"
@@ -633,8 +640,6 @@
                                     <i class="fas fa-rotate-left"></i>
                                 </button>
                             </form>
-
-                            <span th:unless="${record.status == 'DRYING' or record.status == 'APPROVED'}" class="text-muted">—</span>
                         </div>
                     </td>
 
@@ -656,6 +661,17 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
             <input type="hidden" name="id" id="dr_id">
+            <div class="row g-2 mb-3">
+                <div class="col-6">
+                    <label class="form-label">Batch No</label>
+                    <input type="text" class="form-control" name="productionId" id="dr_productionId" required>
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Lot ID</label>
+                    <input type="text" class="form-control" name="lotNumber" id="dr_lotNumber" required>
+                </div>
+            </div>
+            <p class="small text-muted mb-2" id="dr_lot_note">Editing Batch No / Lot ID syncs linked Weighing, Withering, and Rolling records.</p>
             <p class="small text-muted">Rolled total: <strong id="dr_rolled">—</strong> kg. Dry output can't exceed it.</p>
             <div class="row g-2 mb-3">
                 <div class="col-6"><label class="form-label">In Let Temp (°C)</label>
@@ -683,19 +699,63 @@
     </form></div>
 </div>
 
+<div class="modal fade" id="batchLotEditModal" tabindex="-1">
+    <div class="modal-dialog"><form class="modal-content" th:action="@{/qa/drying/update-batch}" method="post">
+        <div class="modal-header"><h5 class="modal-title">Edit Batch No / Lot ID</h5>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+            <input type="hidden" name="id" id="bl_id">
+            <div class="mb-3">
+                <label class="form-label">Batch No</label>
+                <input type="text" class="form-control" name="productionId" id="bl_productionId" required>
+            </div>
+            <div class="mb-2">
+                <label class="form-label">Lot ID</label>
+                <input type="text" class="form-control" name="lotNumber" id="bl_lotNumber" required>
+            </div>
+            <p class="small text-muted mb-0" id="bl_lot_note">Editing Batch No / Lot ID syncs linked Weighing, Withering, and Rolling records.</p>
+        </div>
+        <div class="modal-footer"><button class="btn btn-dark" type="submit">Save changes</button></div>
+    </form></div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
     // ── Configuration ──
-        function openDryingEdit(id) {
+    function openDryingEdit(id) {
         fetch('/api/qa/drying/' + id + '/values')
             .then(r => r.ok ? r.json() : Promise.reject())
             .then(v => {
                 document.getElementById('dr_id').value = id;
+                document.getElementById('dr_productionId').value = v.productionId || '';
+                const lotInput = document.getElementById('dr_lotNumber');
+                lotInput.value = v.lotNumber || '';
+                lotInput.readOnly = !!v.lotLocked;
+                document.getElementById('dr_lot_note').textContent = v.lotLocked
+                    ? 'Lot ID is locked after consolidation/blending; Batch No will still sync linked records.'
+                    : 'Editing Batch No / Lot ID syncs linked Weighing, Withering, and Rolling records.';
                 ['inlet','outlet','m1','m2','m3','mbb','d1','d2','d3','bb'].forEach(k => {
                     document.getElementById('dr_' + k).value = (v[k] ?? '');
                 });
                 document.getElementById('dr_rolled').textContent = v.rolledTotal;
                 new bootstrap.Modal(document.getElementById('dryingEditModal')).show();
+            })
+            .catch(() => Swal.fire({ icon: 'error', title: 'Could not load this record', confirmButtonColor: '#0f172a' }));
+    }
+
+    function openBatchLotEdit(id) {
+        fetch('/api/qa/drying/' + id + '/values')
+            .then(r => r.ok ? r.json() : Promise.reject())
+            .then(v => {
+                document.getElementById('bl_id').value = id;
+                document.getElementById('bl_productionId').value = v.productionId || '';
+                const lotInput = document.getElementById('bl_lotNumber');
+                lotInput.value = v.lotNumber || '';
+                lotInput.readOnly = !!v.lotLocked;
+                document.getElementById('bl_lot_note').textContent = v.lotLocked
+                    ? 'Lot ID is locked after consolidation/blending; Batch No will still sync linked records.'
+                    : 'Editing Batch No / Lot ID syncs linked Weighing, Withering, and Rolling records.';
+                new bootstrap.Modal(document.getElementById('batchLotEditModal')).show();
             })
             .catch(() => Swal.fire({ icon: 'error', title: 'Could not load this record', confirmButtonColor: '#0f172a' }));
     }

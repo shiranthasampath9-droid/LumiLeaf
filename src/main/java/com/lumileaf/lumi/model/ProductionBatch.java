@@ -310,4 +310,10 @@ public class ProductionBatch {
 
     public Double getMoistureBB() { return moistureBB; }
     public void setMoistureBB(Double moistureBB) { this.moistureBB = moistureBB; }
+
+    @Column(name = "stock_production_id")
+    private Long stockProductionId;
+
+    public Long getStockProductionId() { return stockProductionId; }
+    public void setStockProductionId(Long stockProductionId) { this.stockProductionId = stockProductionId; }
 }

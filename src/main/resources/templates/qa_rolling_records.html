@@ -326,7 +326,12 @@
         <div class="modal-header"><h5 class="modal-title">Edit Rolling Record</h5>
             <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
-            <input type="hidden" name="batchId" id="r_batch">
+            <input type="hidden" name="originalBatchId" id="r_orig_batch">
+            <div class="mb-2">
+                <label class="form-label">Batch ID</label>
+                <input class="form-control" name="newBatchId" id="r_batch" required>
+                <small class="text-muted">Updating Batch ID syncs linked Weighing, Withering, and Drying records.</small>
+            </div>
             <div class="mb-2"><label class="form-label">Officer</label><input class="form-control" name="officerName" id="r_officer" required></div>
             <div class="mb-2"><label class="form-label">Weight In (kg) <small class="text-muted">from withering, locked</small></label>
                 <input class="form-control" id="r_in" readonly></div>
@@ -350,8 +355,16 @@
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 <script>
+    function filterRollingTable() {
+        const q = (document.getElementById('rollingSearch').value || '').toLowerCase().trim();
+        document.querySelectorAll('#rollingTable tbody tr').forEach(tr => {
+            tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+        });
+    }
+
     function openRollingEdit(b) {
         const d = b.dataset;
+        document.getElementById('r_orig_batch').value = d.batch || '';
         document.getElementById('r_batch').value = d.batch || '';
         document.getElementById('r_officer').value = d.officer || '';
         document.getElementById('r_in').value = d.weightin || '';

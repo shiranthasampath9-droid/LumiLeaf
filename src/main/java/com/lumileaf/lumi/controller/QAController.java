@@ -30,6 +30,7 @@ import com.lumileaf.lumi.model.Admin;
 import com.lumileaf.lumi.repository.AdminRepository;
 import com.lumileaf.lumi.service.PermissionService;
 import com.lumileaf.lumi.util.BatchIdUtils;
+import org.springframework.transaction.annotation.Transactional;
 @Controller
 public class QAController {
 
@@ -77,85 +78,9 @@ public class QAController {
                 .collect(Collectors.toSet());
 
         for (String grade : ALL_GRADES) {
-            double freshStock = 0.0;
-            double remnantStock = 0.0;
-            double txAdded = 0.0;
-            double txSubtracted = 0.0;
-            double stockProdAmount = 0.0;
-            // 1. Calculate Production (only APPROVED batches)
-            for (ProductionBatch batch : approvedBatches) {
-                Double originalQtyNullable = getRawProdValue(batch, grade);
-                double originalQty = (originalQtyNullable != null) ? originalQtyNullable : 0.0;
-
-                double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(batch.getLotNumber(), grade)).orElse(0.0);
-                // Alternate naming for refused tea in older records
-                if (grade.equals("REFUSE")) {
-                    usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(batch.getLotNumber(), "REFUSEDTEA")).orElse(0.0);
-                }
-                double remaining = originalQty - usedQty;
-                if (remaining > 0) freshStock += remaining;
-            }
-
-            // 2. Calculate Remnants (BlendBalance)
-            for (BlendBalance rem : remnants) {
-                Double originalQtyNullable = getRawBalanceValue(rem, grade);
-                double originalQty = (originalQtyNullable != null) ? originalQtyNullable : 0.0;
-
-                double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(rem.getBlendId(), grade)).orElse(0.0);
-                if (grade.equals("REFUSE")) {
-                    usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(rem.getBlendId(), "REFUSEDTEA")).orElse(0.0);
-                }
-                double remaining = originalQty - usedQty;
-                if (remaining > 0) remnantStock += remaining;
-            }
-
-            // 3. Calculate Unmatched/Legacy Transactions (those not tied to a StockProduction lot)
-            for (GradeTransaction tx : transactions) {
-                if (tx.getSourceLotNumber() != null && stockLotNumbers.contains(tx.getSourceLotNumber())) {
-                    continue;
-                }
-                if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
-                        (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
-
-                    txSubtracted += tx.getSourceQty() != null ? tx.getSourceQty() : 0.0;
-                }
-                Double txValueNullable = getRawTxValue(tx, grade);
-                txAdded += (txValueNullable != null) ? txValueNullable : 0.0;
-            }
-
-            // 4. Stock Production — apply lot-scoped transactions BEFORE deducting blending usage
-            for (StockProduction sp : stockProductions) {
-                if ("REJECTED".equals(sp.getStatus())) continue;
-
-                Double spValNullable = getRawStockProdValue(sp, grade);
-                double originalQty = (spValNullable != null) ? spValNullable : 0.0;
-
-                if (sp.getLotNumber() != null) {
-                    for (GradeTransaction tx : transactions) {
-                        if (!sp.getLotNumber().equals(tx.getSourceLotNumber())) continue;
-                        if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
-                                (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
-                            originalQty -= (tx.getSourceQty() != null ? tx.getSourceQty() : 0.0);
-                        }
-                        Double txVal = getRawTxValue(tx, grade);
-                        originalQty += (txVal != null) ? txVal : 0.0;
-                    }
-                }
-
-                double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), grade)).orElse(0.0);
-                if (grade.equals("REFUSE")) {
-                    usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), "REFUSEDTEA")).orElse(0.0);
-                }
-                double remaining = originalQty - usedQty;
-                if (remaining > 0) stockProdAmount += remaining;
-            }
-
-            // Final production-derived freshStock calculation
-            freshStock = freshStock + txAdded - txSubtracted + stockProdAmount;
-            // Protection against negative stock metrics
-            if (freshStock < 0) {
-                freshStock = 0.0;
-            }
+            double freshStock = computeFreshStockForGrade(
+                    grade, approvedBatches, stockProductions, transactions, stockLotNumbers);
+            double remnantStock = computeRemnantStockForGrade(grade, remnants);
 
             // Unconditionally add every grade to the dashboard
             Map<String, Object> gradeData = new HashMap<>();
@@ -218,75 +143,93 @@ public class QAController {
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
         for (String grade : ALL_GRADES) {
-            double total = 0.0;
-            // 1. From Production
-            for (ProductionBatch batch : approvedBatches) {
-                Double originalQtyNullable = getRawProdValue(batch, grade);
-                double originalQty = (originalQtyNullable != null) ? originalQtyNullable : 0.0;
-
-                double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(batch.getLotNumber(), grade)).orElse(0.0);
-                if (grade.equals("REFUSE")) {
-                    usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(batch.getLotNumber(), "REFUSEDTEA")).orElse(0.0);
-                }
-                total += Math.max(0, originalQty - usedQty);
-            }
-
-            // 2. From Remnants
-            for (BlendBalance rem : remnants) {
-                Double originalQtyNullable = getRawBalanceValue(rem, grade);
-                double originalQty = (originalQtyNullable != null) ? originalQtyNullable : 0.0;
-
-                double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(rem.getBlendId(), grade)).orElse(0.0);
-                if (grade.equals("REFUSE")) {
-                    usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(rem.getBlendId(), "REFUSEDTEA")).orElse(0.0);
-                }
-                total += Math.max(0, originalQty - usedQty);
-            }
-
-            // 3. From Unmatched/Legacy Transactions
-            for (GradeTransaction tx : transactions) {
-                if (tx.getSourceLotNumber() != null && stockLotNumbers.contains(tx.getSourceLotNumber())) {
-                    continue;
-                }
-                if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
-                        (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
-
-                    total -= tx.getSourceQty() != null ? tx.getSourceQty() : 0.0;
-                }
-                Double txValueNullable = getRawTxValue(tx, grade);
-                total += (txValueNullable != null) ? txValueNullable : 0.0;
-            }
-
-            // 4. From Stock Production — apply lot-scoped transactions BEFORE deducting blending usage
-            for (StockProduction sp : stockProductions) {
-                if ("REJECTED".equals(sp.getStatus())) continue;
-
-                Double spValNullable = getRawStockProdValue(sp, grade);
-                double originalQty = (spValNullable != null) ? spValNullable : 0.0;
-
-                if (sp.getLotNumber() != null) {
-                    for (GradeTransaction tx : transactions) {
-                        if (!sp.getLotNumber().equals(tx.getSourceLotNumber())) continue;
-                        if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
-                                (grade.equals("REFUSE") && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
-                            originalQty -= (tx.getSourceQty() != null ? tx.getSourceQty() : 0.0);
-                        }
-                        Double txVal = getRawTxValue(tx, grade);
-                        originalQty += (txVal != null) ? txVal : 0.0;
-                    }
-                }
-
-                double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), grade)).orElse(0.0);
-                if (grade.equals("REFUSE")) {
-                    usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), "REFUSEDTEA")).orElse(0.0);
-                }
-                total += Math.max(0, originalQty - usedQty);
-            }
-
-            // Unconditionally add the grade to the map
-            stockMap.put(grade, round(Math.max(0.0, total)));
+            double fresh = computeFreshStockForGrade(
+                    grade, approvedBatches, stockProductions, transactions, stockLotNumbers);
+            double remnant = computeRemnantStockForGrade(grade, remnants);
+            stockMap.put(grade, round(Math.max(0.0, fresh + remnant)));
         }
         return ResponseEntity.ok(stockMap);
+    }
+
+    private double computeFreshStockForGrade(String grade,
+                                             List<ProductionBatch> approvedBatches,
+                                             List<StockProduction> stockProductions,
+                                             List<GradeTransaction> transactions,
+                                             Set<String> stockLotNumbers) {
+        Map<String, Double> rawByLot = new LinkedHashMap<>();
+
+        for (ProductionBatch batch : approvedBatches) {
+            if (batch.getLotNumber() == null) continue;
+            Double val = getRawProdValue(batch, grade);
+            if (val != null && val > 0) {
+                rawByLot.merge(batch.getLotNumber(), val, Double::sum);
+            }
+        }
+
+        for (StockProduction sp : stockProductions) {
+            if ("REJECTED".equals(sp.getStatus()) || sp.getLotNumber() == null) continue;
+            Double spValNullable = getRawStockProdValue(sp, grade);
+            double originalQty = (spValNullable != null) ? spValNullable : 0.0;
+
+            for (GradeTransaction tx : transactions) {
+                if (!sp.getLotNumber().equals(tx.getSourceLotNumber())) continue;
+                if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
+                        ("REFUSE".equals(grade) && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
+                    originalQty -= (tx.getSourceQty() != null ? tx.getSourceQty() : 0.0);
+                }
+                Double txVal = getRawTxValue(tx, grade);
+                originalQty += (txVal != null) ? txVal : 0.0;
+            }
+            if (originalQty != 0.0) {
+                rawByLot.merge(sp.getLotNumber(), originalQty, Double::sum);
+            }
+        }
+
+        double lotStockSum = 0.0;
+        for (Map.Entry<String, Double> entry : rawByLot.entrySet()) {
+            double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(entry.getKey(), grade)).orElse(0.0);
+            if ("REFUSE".equals(grade)) {
+                usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(entry.getKey(), "REFUSEDTEA")).orElse(0.0);
+            }
+            double remaining = entry.getValue() - usedQty;
+            if (remaining > 0) {
+                lotStockSum += remaining;
+            }
+        }
+
+        double txAdded = 0.0;
+        double txSubtracted = 0.0;
+        for (GradeTransaction tx : transactions) {
+            if (tx.getSourceLotNumber() != null && stockLotNumbers.contains(tx.getSourceLotNumber())) {
+                continue;
+            }
+            if (tx.getSourceGrade() != null && (grade.equalsIgnoreCase(tx.getSourceGrade()) ||
+                    ("REFUSE".equals(grade) && "REFUSEDTEA".equalsIgnoreCase(tx.getSourceGrade())))) {
+                txSubtracted += tx.getSourceQty() != null ? tx.getSourceQty() : 0.0;
+            }
+            Double txValueNullable = getRawTxValue(tx, grade);
+            txAdded += (txValueNullable != null) ? txValueNullable : 0.0;
+        }
+
+        return Math.max(0.0, lotStockSum + txAdded - txSubtracted);
+    }
+
+    private double computeRemnantStockForGrade(String grade, List<BlendBalance> remnants) {
+        double remnantStock = 0.0;
+        for (BlendBalance rem : remnants) {
+            Double originalQtyNullable = getRawBalanceValue(rem, grade);
+            double originalQty = (originalQtyNullable != null) ? originalQtyNullable : 0.0;
+
+            double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(rem.getBlendId(), grade)).orElse(0.0);
+            if ("REFUSE".equals(grade)) {
+                usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(rem.getBlendId(), "REFUSEDTEA")).orElse(0.0);
+            }
+            double remaining = originalQty - usedQty;
+            if (remaining > 0) {
+                remnantStock += remaining;
+            }
+        }
+        return remnantStock;
     }
 
     // Helper that returns the raw (nullable) value from a ProductionBatch for presence checks.
@@ -678,7 +621,9 @@ public class QAController {
     }
 
     @PostMapping("/waiting/update")
+    @Transactional
     public String updateWaitingRecord(@ModelAttribute("record") WaitingPoint submitted,
+                                      @RequestParam(value = "renameWholeBatch", required = false, defaultValue = "false") boolean renameWholeBatch,
                                       HttpSession session,
                                       RedirectAttributes ra) {
         if (!"QA".equals(session.getAttribute("role"))) return "redirect:/login";
@@ -695,24 +640,71 @@ public class QAController {
         WaitingPoint existing = waitingRepo.findById(submitted.getId())
                 .orElseThrow(() -> new IllegalArgumentException("Waiting record not found: " + submitted.getId()));
 
-        // Only weight is editable — batchId/section stay locked, matching the
-        // read-only fields already enforced client-side in edit_waiting_record.html
         if (submitted.getWeight() == null || submitted.getWeight() <= 0) {
             ra.addFlashAttribute("error", "Weight must be a positive number.");
             return "redirect:/waiting/edit/" + submitted.getId();
         }
 
+        String oldBatchId = existing.getBatchId() != null ? existing.getBatchId().trim() : "";
+        String newBatchId = submitted.getBatchId() != null ? submitted.getBatchId().trim() : "";
+        if (!oldBatchId.isEmpty() && newBatchId.isEmpty()) {
+            ra.addFlashAttribute("error", "Batch ID cannot be empty for a finalized record.");
+            return "redirect:/waiting/edit/" + submitted.getId();
+        }
+        if (newBatchId.contains("+")) {
+            ra.addFlashAttribute("error", "Weighing Batch ID cannot contain '+'.");
+            return "redirect:/waiting/edit/" + submitted.getId();
+        }
+
+        boolean batchChanged = !newBatchId.equals(oldBatchId);
         double oldWeight = existing.getWeight() != null ? existing.getWeight() : 0.0;
         existing.setWeight(submitted.getWeight());
-        waitingRepo.save(existing);
-        resyncWitheringIntake(existing.getBatchId());
 
-        NotificationEvent event = new NotificationEvent();
-        event.setEventType("WEIGHING_CORRECTION");
-        event.setMessage("Weight corrected for " + existing.getSupplierName() + " (batch " + existing.getBatchId()
-                + "): " + oldWeight + "kg -> " + submitted.getWeight() + "kg by "
-                + session.getAttribute("username"));
-        notificationRepo.save(event);
+        if (batchChanged && renameWholeBatch && !oldBatchId.isEmpty()) {
+            boolean oldHasDownstream = !witheringRepo.findAll().stream()
+                    .filter(w -> w.getBatchId() != null && w.getBatchId().trim().equals(oldBatchId))
+                    .toList().isEmpty() || findRollingContaining(oldBatchId) != null;
+            boolean newHasDownstream = !witheringRepo.findAll().stream()
+                    .filter(w -> w.getBatchId() != null && w.getBatchId().trim().equals(newBatchId))
+                    .toList().isEmpty() || findRollingContaining(newBatchId) != null;
+            if (oldHasDownstream && newHasDownstream) {
+                ra.addFlashAttribute("error", "Cannot rename to '" + newBatchId + "' because Withering/Rolling records already exist for that Batch ID.");
+                return "redirect:/waiting/edit/" + submitted.getId();
+            }
+
+            waitingRepo.save(existing);
+            syncBatchIdAcrossChain(oldBatchId, newBatchId);
+            resyncWitheringIntake(newBatchId);
+        } else {
+            if (batchChanged) {
+                existing.setBatchId(newBatchId);
+            }
+            waitingRepo.save(existing);
+            if (!oldBatchId.isEmpty()) {
+                resyncWitheringIntake(oldBatchId);
+            }
+            if (!newBatchId.isEmpty() && !newBatchId.equals(oldBatchId)) {
+                resyncWitheringIntake(newBatchId);
+            }
+        }
+
+        StringBuilder msg = new StringBuilder();
+        if (Math.abs(oldWeight - submitted.getWeight()) > 0.0001) {
+            msg.append("Weight corrected for ").append(existing.getSupplierName())
+                    .append(" (batch ").append(newBatchId.isEmpty() ? oldBatchId : newBatchId).append("): ")
+                    .append(oldWeight).append("kg -> ").append(submitted.getWeight()).append("kg");
+        }
+        if (batchChanged) {
+            if (msg.length() > 0) msg.append("; ");
+            msg.append("Batch ID updated").append(renameWholeBatch ? " (whole batch)" : " (single row)")
+                    .append(": '").append(oldBatchId).append("' -> '").append(newBatchId).append("'");
+        }
+        if (msg.length() > 0) {
+            NotificationEvent event = new NotificationEvent();
+            event.setEventType("WEIGHING_CORRECTION");
+            event.setMessage(msg + " by " + session.getAttribute("username"));
+            notificationRepo.save(event);
+        }
 
         ra.addFlashAttribute("successMessage", "Record updated successfully.");
         return "redirect:/waiting";
@@ -838,7 +830,8 @@ public class QAController {
                 RollingPoint display = new RollingPoint();
                 display.setBatchId(bid);
 
-                display.setRollingDate(r.getEntryDate());
+                display.setEntryDate(r.getEntryDate());
+                display.setRollingDate(r.getRollingDate() != null ? r.getRollingDate() : r.getEntryDate());
                 display.setWeightIn(weightIn);
                 display.setDhool1(d1);
                 display.setDhool2(d2);
@@ -859,7 +852,9 @@ public class QAController {
         }
 
         List<RollingPoint> finalHistory = new ArrayList<>(groupedMap.values());
-        finalHistory.sort(Comparator.comparing(RollingPoint::getEntryDate, Comparator.nullsLast(Comparator.reverseOrder())));
+        finalHistory.sort(Comparator
+                .comparing(RollingPoint::getRollingDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                .thenComparing(RollingPoint::getEntryDate, Comparator.nullsLast(Comparator.reverseOrder())));
 
         double totalInput = 0.0;
         double totalOutput = 0.0;
@@ -1339,8 +1334,114 @@ public class QAController {
         return "redirect:/qa-withering-records";
     }
 
+    private String replaceBatchToken(String joinedId, String oldToken, String newToken) {
+        if (joinedId == null || joinedId.isBlank()) return joinedId;
+        List<String> tokens = BatchIdUtils.splitSubBatchIds(joinedId);
+        boolean changed = false;
+        List<String> updated = new ArrayList<>();
+        for (String t : tokens) {
+            if (t.equals(oldToken)) {
+                updated.add(newToken);
+                changed = true;
+            } else {
+                updated.add(t);
+            }
+        }
+        return changed ? String.join(" + ", updated) : joinedId;
+    }
+
+    private void syncSingleTokenAcrossChain(String oldToken, String newToken) {
+        if (oldToken == null || newToken == null || oldToken.isBlank() || newToken.isBlank() || oldToken.equals(newToken)) {
+            return;
+        }
+        List<WaitingPoint> waitingRows = waitingRepo.findByBatchId(oldToken);
+        if (waitingRows != null && !waitingRows.isEmpty()) {
+            for (WaitingPoint wp : waitingRows) {
+                wp.setBatchId(newToken);
+            }
+            waitingRepo.saveAll(waitingRows);
+        }
+
+        List<WitheringPoint> witheringRows = witheringRepo.findAll().stream()
+                .filter(w -> w.getBatchId() != null && w.getBatchId().trim().equals(oldToken))
+                .collect(Collectors.toList());
+        if (!witheringRows.isEmpty()) {
+            for (WitheringPoint w : witheringRows) {
+                w.setBatchId(newToken);
+            }
+            witheringRepo.saveAll(witheringRows);
+        }
+    }
+
+    private void syncBatchIdAcrossChain(String oldBatchId, String newBatchId) {
+        if (oldBatchId == null || newBatchId == null) return;
+        String oldTrim = oldBatchId.trim();
+        String newTrim = newBatchId.trim();
+        if (oldTrim.isEmpty() || newTrim.isEmpty() || oldTrim.equals(newTrim)) return;
+
+        List<String> oldTokens = BatchIdUtils.splitSubBatchIds(oldTrim);
+        List<String> newTokens = BatchIdUtils.splitSubBatchIds(newTrim);
+
+        if (oldTokens.size() == 1 && newTokens.size() == 1) {
+            syncSingleTokenAcrossChain(oldTokens.get(0), newTokens.get(0));
+
+            List<RollingPoint> rollingToUpdate = rollingRepo.findAll().stream()
+                    .filter(r -> r.getBatchId() != null && BatchIdUtils.splitSubBatchIds(r.getBatchId()).contains(oldTokens.get(0)))
+                    .collect(Collectors.toList());
+            for (RollingPoint rp : rollingToUpdate) {
+                rp.setBatchId(replaceBatchToken(rp.getBatchId(), oldTokens.get(0), newTokens.get(0)));
+            }
+            if (!rollingToUpdate.isEmpty()) rollingRepo.saveAll(rollingToUpdate);
+
+            List<ProductionBatch> prodToUpdate = productionRepo.findAll().stream()
+                    .filter(pb -> pb.getProductionId() != null && BatchIdUtils.splitSubBatchIds(pb.getProductionId()).contains(oldTokens.get(0)))
+                    .collect(Collectors.toList());
+            for (ProductionBatch pb : prodToUpdate) {
+                pb.setProductionId(replaceBatchToken(pb.getProductionId(), oldTokens.get(0), newTokens.get(0)));
+            }
+            if (!prodToUpdate.isEmpty()) productionRepo.saveAll(prodToUpdate);
+        } else if (oldTokens.size() == newTokens.size()) {
+            for (int i = 0; i < oldTokens.size(); i++) {
+                syncSingleTokenAcrossChain(oldTokens.get(i), newTokens.get(i));
+            }
+            for (RollingPoint rp : rollingRepo.findAll()) {
+                if (rp.getBatchId() != null && rp.getBatchId().trim().equals(oldTrim)) {
+                    rp.setBatchId(newTrim);
+                    rollingRepo.save(rp);
+                }
+            }
+            for (ProductionBatch pb : productionRepo.findAll()) {
+                if (pb.getProductionId() != null && pb.getProductionId().trim().equals(oldTrim)) {
+                    pb.setProductionId(newTrim);
+                    productionRepo.save(pb);
+                }
+            }
+        } else {
+            if (newTokens.size() == 1) {
+                for (String ot : oldTokens) {
+                    syncSingleTokenAcrossChain(ot, newTrim);
+                }
+            }
+            for (RollingPoint rp : rollingRepo.findAll()) {
+                if (rp.getBatchId() != null && rp.getBatchId().trim().equals(oldTrim)) {
+                    rp.setBatchId(newTrim);
+                    rollingRepo.save(rp);
+                }
+            }
+            for (ProductionBatch pb : productionRepo.findAll()) {
+                if (pb.getProductionId() != null && pb.getProductionId().trim().equals(oldTrim)) {
+                    pb.setProductionId(newTrim);
+                    productionRepo.save(pb);
+                }
+            }
+        }
+    }
+
     @PostMapping("/qa/withering/update")
-    public String updateWithering(@RequestParam String batchId,
+    @Transactional
+    public String updateWithering(@RequestParam(required = false) String originalBatchId,
+                                  @RequestParam(required = false) String newBatchId,
+                                  @RequestParam(required = false) String batchId,
                                   @RequestParam String officerName,
                                   @RequestParam(required = false) String labors,
                                   @RequestParam(required = false) String startTime,
@@ -1354,29 +1455,58 @@ public class QAController {
             ra.addFlashAttribute("error", "You don't have permission to edit withering records.");
             return "redirect:/qa-withering-records";
         }
+        String oldId = (originalBatchId != null && !originalBatchId.isBlank())
+                ? originalBatchId.trim()
+                : (batchId != null ? batchId.trim() : "");
+        String targetId = (newBatchId != null && !newBatchId.isBlank())
+                ? newBatchId.trim()
+                : oldId;
+
+        if (oldId.isEmpty() || targetId.isEmpty()) {
+            ra.addFlashAttribute("error", "Batch ID cannot be empty.");
+            return "redirect:/qa-withering-records";
+        }
+        if (targetId.contains("+")) {
+            ra.addFlashAttribute("error", "Withering Batch ID cannot contain '+'.");
+            return "redirect:/qa-withering-records";
+        }
+
         List<WitheringPoint> rows = witheringRepo.findAll().stream()
-                .filter(w -> w.getBatchId() != null && w.getBatchId().trim().equals(batchId.trim()))
+                .filter(w -> w.getBatchId() != null && w.getBatchId().trim().equals(oldId))
                 .collect(Collectors.toList());
         if (rows.isEmpty() || witheredWeight == null || witheredWeight <= 0) {
             ra.addFlashAttribute("error", "Record not found, or weight is not a positive number.");
             return "redirect:/qa-withering-records";
         }
 
+        boolean batchChanged = !targetId.equals(oldId);
+        if (batchChanged) {
+            boolean targetExistsInWithering = witheringRepo.findAll().stream()
+                    .anyMatch(w -> w.getBatchId() != null && w.getBatchId().trim().equals(targetId));
+            if (targetExistsInWithering) {
+                ra.addFlashAttribute("error", "Batch ID '" + targetId + "' already exists in Withering records.");
+                return "redirect:/qa-withering-records";
+            }
+            if (!waitingRepo.findByBatchId(oldId).isEmpty() && !waitingRepo.findByBatchId(targetId).isEmpty()) {
+                ra.addFlashAttribute("error", "Batch ID '" + targetId + "' already exists in Weighing records.");
+                return "redirect:/qa-withering-records";
+            }
+        }
+
         double oldWeight = rows.stream().mapToDouble(w -> w.getWitheredWeight() != null ? w.getWitheredWeight() : 0).sum();
         boolean weightChanged = Math.abs(round(witheredWeight) - round(oldWeight)) > 0.005;
-        if (weightChanged && isBatchRolled(batchId)) {
+        if (weightChanged && isBatchRolled(oldId)) {
             ra.addFlashAttribute("error", "Withered weight can't be changed after rolling has started. Delete the rolling record first.");
             return "redirect:/qa-withering-records";
         }
         RollingPoint rolling = null;
         double newRollingIn = 0.0;
         if (weightChanged) {
-            rolling = findRollingContaining(batchId);
+            rolling = findRollingContaining(oldId);
             if (rolling != null) {
-                String target = batchId.trim();
                 for (String sub : BatchIdUtils.splitSubBatchIds(rolling.getBatchId())) {
                     final String s = sub.trim();
-                    if (s.equals(target)) {
+                    if (s.equals(oldId)) {
                         newRollingIn += witheredWeight;
                     } else {
                         newRollingIn += witheringRepo.findAll().stream()
@@ -1419,10 +1549,15 @@ public class QAController {
             rolling.setProcessLoss(round(newRollingIn - (rolling.getWeightOut() != null ? rolling.getWeightOut() : 0.0)));
             rollingRepo.save(rolling);
         }
+        if (batchChanged) {
+            syncBatchIdAcrossChain(oldId, targetId);
+            resyncWitheringIntake(targetId);
+        }
 
         NotificationEvent ev = new NotificationEvent();
         ev.setEventType("WITHERING_CORRECTION");
-        ev.setMessage(username + " edited withering record for batch " + batchId
+        ev.setMessage(username + " edited withering record for batch " + targetId
+                + (batchChanged ? " (Batch ID: '" + oldId + "' -> '" + targetId + "')" : "")
                 + (weightChanged ? ": withered " + round(oldWeight) + "kg -> " + round(witheredWeight) + "kg" : ""));
         notificationRepo.save(ev);
 
@@ -1493,7 +1628,11 @@ public class QAController {
     }
 
     @PostMapping("/qa/rolling/update")
-    public String updateRolling(@RequestParam String batchId, @RequestParam String officerName,
+    @Transactional
+    public String updateRolling(@RequestParam(required = false) String originalBatchId,
+                                @RequestParam(required = false) String newBatchId,
+                                @RequestParam(required = false) String batchId,
+                                @RequestParam String officerName,
                                 @RequestParam(required = false) Double dhool1, @RequestParam(required = false) Double dhool2,
                                 @RequestParam(required = false) Double dhool3, @RequestParam(required = false) Double bigBulk,
                                 @RequestParam(required = false) Double rainfall,
@@ -1506,15 +1645,30 @@ public class QAController {
             ra.addFlashAttribute("error", "You don't have permission to edit rolling records.");
             return "redirect:/qa-rolling-records";
         }
-        RollingPoint rp = rollingRepo.findByBatchId(batchId.trim()).orElse(null);
+        String oldId = (originalBatchId != null && !originalBatchId.isBlank())
+                ? originalBatchId.trim()
+                : (batchId != null ? batchId.trim() : "");
+        String targetId = (newBatchId != null && !newBatchId.isBlank())
+                ? newBatchId.trim()
+                : oldId;
+        if (oldId.isEmpty() || targetId.isEmpty()) {
+            ra.addFlashAttribute("error", "Batch ID cannot be empty.");
+            return "redirect:/qa-rolling-records";
+        }
+
+        RollingPoint rp = rollingRepo.findFirstByBatchId(oldId).orElse(null);
         if (rp == null) {
-            ra.addFlashAttribute("error", "No rolling record found for batch " + batchId);
+            ra.addFlashAttribute("error", "No rolling record found for batch " + oldId);
             return "redirect:/qa-rolling-records";
         }
         ProductionBatch pb = findProductionFor(rp);
-        if (isLocked(pb)) {
-            ra.addFlashAttribute("error", "Batch " + batchId + " is approved or already used in blending, so it can't be edited.");
-            return "redirect:/qa-rolling-records";
+        boolean batchChanged = !targetId.equals(oldId);
+
+        if (batchChanged) {
+            if (rollingRepo.findFirstByBatchId(targetId).isPresent()) {
+                ra.addFlashAttribute("error", "Batch ID '" + targetId + "' already exists in Rolling records.");
+                return "redirect:/qa-rolling-records";
+            }
         }
 
         double d1 = dhool1 != null ? dhool1 : 0, d2 = dhool2 != null ? dhool2 : 0;
@@ -1525,33 +1679,68 @@ public class QAController {
             ra.addFlashAttribute("error", "Total output must be above 0 and not exceed weight in (" + round(in) + " kg).");
             return "redirect:/qa-rolling-records";
         }
+
         boolean outputChanged = Math.abs(total - (rp.getWeightOut() != null ? rp.getWeightOut() : 0)) > 0.005;
-        if (rp.isDryingCompleted() && outputChanged) {
-            ra.addFlashAttribute("error", "Drying is already recorded for this batch. Delete the rolling record to re-enter it.");
+        boolean dhoolsChanged = Math.abs(round(d1) - round(nz(rp.getDhool1()))) > 0.005
+                || Math.abs(round(d2) - round(nz(rp.getDhool2()))) > 0.005
+                || Math.abs(round(d3) - round(nz(rp.getDhool3()))) > 0.005
+                || Math.abs(round(bb) - round(nz(rp.getBigBulk()))) > 0.005;
+        String newWeather = weatherCondition != null && !weatherCondition.isBlank() ? weatherCondition.trim() : "N/A";
+        String oldWeather = rp.getWeatherCondition() != null && !rp.getWeatherCondition().isBlank() ? rp.getWeatherCondition().trim() : "N/A";
+        double newRain = rainfall != null ? rainfall : 0.0;
+        double oldRain = rp.getRainfall() != null ? rp.getRainfall() : 0.0;
+        String currentOfficer = (rp.getOfficerName() != null && !rp.getOfficerName().isBlank())
+                ? rp.getOfficerName() : (rp.getRollingOfficer() != null ? rp.getRollingOfficer() : "");
+        boolean nonBatchChanged = dhoolsChanged
+                || !officerName.trim().equals(currentOfficer.trim())
+                || Math.abs(newRain - oldRain) > 0.005
+                || !newWeather.equals(oldWeather);
+
+        if (isLocked(pb) && (!batchChanged || nonBatchChanged)) {
+            ra.addFlashAttribute("error", "Batch " + oldId + " is approved or already used in blending, so rolling weights/details can't be edited (only Batch ID can be corrected).");
+            return "redirect:/qa-rolling-records";
+        }
+
+        double drySum = nz(rp.getDryD1()) + nz(rp.getDryD2()) + nz(rp.getDryD3()) + nz(rp.getDryBigBulk());
+        if (rp.isDryingCompleted() && outputChanged && round(drySum) > round(total)) {
+            ra.addFlashAttribute("error", "New rolled total (" + round(total) + " kg) cannot be less than recorded dry output (" + round(drySum) + " kg).");
             return "redirect:/qa-rolling-records";
         }
 
         double oldOut = rp.getWeightOut() != null ? rp.getWeightOut() : 0;
-        rp.setOfficerName(officerName.trim());
-        rp.setRollingOfficer(officerName.trim());
-        rp.setDhool1(round(d1)); rp.setDhool2(round(d2)); rp.setDhool3(round(d3)); rp.setBigBulk(round(bb));
-        rp.setWeightOut(round(total));
-        rp.setProcessLoss(round(in - total));
-        rp.setRainfall(rainfall != null ? rainfall : 0.0);
-        rp.setWeatherCondition(weatherCondition != null && !weatherCondition.isBlank() ? weatherCondition.trim() : "N/A");
-        rollingRepo.save(rp);
+        if (!isLocked(pb)) {
+            rp.setOfficerName(officerName.trim());
+            rp.setRollingOfficer(officerName.trim());
+            rp.setDhool1(round(d1)); rp.setDhool2(round(d2)); rp.setDhool3(round(d3)); rp.setBigBulk(round(bb));
+            rp.setWeightOut(round(total));
+            rp.setProcessLoss(round(in - total));
+            if (rp.isDryingCompleted() && outputChanged) {
+                rp.setDryLoss(round(total - drySum));
+            }
+            rp.setRainfall(newRain);
+            rp.setWeatherCondition(newWeather);
+            rollingRepo.save(rp);
 
-        if (pb != null) {
-            pb.setDhool1(rp.getDhool1()); pb.setDhool2(rp.getDhool2());
-            pb.setDhool3(rp.getDhool3()); pb.setBigBulk(rp.getBigBulk());
-            pb.setDryingOfficer(rp.getOfficerName());
-            productionRepo.save(pb);
+            if (pb != null) {
+                pb.setDhool1(rp.getDhool1()); pb.setDhool2(rp.getDhool2());
+                pb.setDhool3(rp.getDhool3()); pb.setBigBulk(rp.getBigBulk());
+                pb.setDryingOfficer(rp.getOfficerName());
+                if (rp.isDryingCompleted() && outputChanged) {
+                    pb.setDryingLoss(rp.getDryLoss());
+                }
+                productionRepo.save(pb);
+            }
+        }
+
+        if (batchChanged) {
+            syncBatchIdAcrossChain(oldId, targetId);
         }
 
         NotificationEvent ev = new NotificationEvent();
         ev.setEventType("ROLLING_CORRECTION");
-        ev.setMessage(username + " edited rolling record for batch " + batchId
-                + (outputChanged ? ": output " + round(oldOut) + "kg -> " + round(total) + "kg" : ""));
+        ev.setMessage(username + " edited rolling record for batch " + targetId
+                + (batchChanged ? " (Batch ID: '" + oldId + "' -> '" + targetId + "')" : "")
+                + (!isLocked(pb) && outputChanged ? ": output " + round(oldOut) + "kg -> " + round(total) + "kg" : ""));
         notificationRepo.save(ev);
         ra.addFlashAttribute("successMessage", "Rolling record updated.");
         return "redirect:/qa-rolling-records";
@@ -1564,7 +1753,7 @@ public class QAController {
 
     private RollingPoint findRollingFor(ProductionBatch pb) {
         if (pb.getProductionId() == null || pb.getProductionId().isBlank()) return null;
-        return rollingRepo.findByBatchId(pb.getProductionId().trim()).orElse(null);
+        return rollingRepo.findFirstByBatchId(pb.getProductionId().trim()).orElse(null);
     }
 
     @GetMapping("/api/qa/drying/{id}/values")
@@ -1572,21 +1761,139 @@ public class QAController {
     public ResponseEntity<?> getDryingValues(@PathVariable Long id, HttpSession session) {
         if (!"QA".equals(session.getAttribute("role"))) return ResponseEntity.status(401).build();
         ProductionBatch pb = productionRepo.findById(id).orElse(null);
-        RollingPoint rp = (pb != null) ? findRollingFor(pb) : null;
-        if (rp == null) return ResponseEntity.notFound().build();
+        if (pb == null) return ResponseEntity.notFound().build();
+        RollingPoint rp = findRollingFor(pb);
         Map<String, Object> v = new HashMap<>();
-        v.put("inlet", rp.getInletTemperature());
-        v.put("outlet", rp.getOutletTemperature());
-        v.put("m1", rp.getMoistureD1()); v.put("m2", rp.getMoistureD2());
-        v.put("m3", rp.getMoistureD3()); v.put("mbb", rp.getMoistureBB());
-        v.put("d1", rp.getDryD1()); v.put("d2", rp.getDryD2());
-        v.put("d3", rp.getDryD3()); v.put("bb", rp.getDryBigBulk());
-        v.put("rolledTotal", round(nz(rp.getDhool1()) + nz(rp.getDhool2()) + nz(rp.getDhool3()) + nz(rp.getBigBulk())));
+        v.put("productionId", pb.getProductionId() != null ? pb.getProductionId() : "");
+        v.put("lotNumber", pb.getLotNumber() != null ? pb.getLotNumber() : "");
+        v.put("status", pb.getStatus() != null ? pb.getStatus() : "");
+        v.put("lotLocked", "CONSOLIDATED".equals(pb.getStatus()) || pb.getStockProductionId() != null || isUsedInBlending(pb));
+        if (rp != null) {
+            v.put("inlet", rp.getInletTemperature());
+            v.put("outlet", rp.getOutletTemperature());
+            v.put("m1", rp.getMoistureD1()); v.put("m2", rp.getMoistureD2());
+            v.put("m3", rp.getMoistureD3()); v.put("mbb", rp.getMoistureBB());
+            v.put("d1", rp.getDryD1()); v.put("d2", rp.getDryD2());
+            v.put("d3", rp.getDryD3()); v.put("bb", rp.getDryBigBulk());
+            v.put("rolledTotal", round(nz(rp.getDhool1()) + nz(rp.getDhool2()) + nz(rp.getDhool3()) + nz(rp.getBigBulk())));
+        } else {
+            v.put("inlet", pb.getInletTemperature());
+            v.put("outlet", pb.getOutletTemperature());
+            v.put("m1", pb.getMoistureD1()); v.put("m2", pb.getMoistureD2());
+            v.put("m3", pb.getMoistureD3()); v.put("mbb", pb.getMoistureBB());
+            v.put("d1", pb.getDryDhool1()); v.put("d2", pb.getDryDhool2());
+            v.put("d3", pb.getDryDhool3()); v.put("bb", pb.getDryBigBulk());
+            v.put("rolledTotal", round(nz(pb.getDhool1()) + nz(pb.getDhool2()) + nz(pb.getDhool3()) + nz(pb.getBigBulk())));
+        }
         return ResponseEntity.ok(v);
     }
 
+    private String applyDryingBatchAndLotEdit(ProductionBatch pb, RollingPoint rp,
+                                              String submittedProdId, String submittedLotNumber) {
+        String oldProdId = pb.getProductionId() != null ? pb.getProductionId().trim() : "";
+        String newProdId = submittedProdId != null ? submittedProdId.trim() : "";
+        if (newProdId.isEmpty()) {
+            return "Batch No cannot be empty.";
+        }
+
+        String oldLot = pb.getLotNumber() != null ? pb.getLotNumber().trim() : "";
+        String newLot = submittedLotNumber != null ? BatchIdUtils.normalizeLotNumber(submittedLotNumber) : "";
+        if (newLot == null || newLot.isEmpty()) {
+            return "Lot ID cannot be empty.";
+        }
+
+        boolean prodIdChanged = !newProdId.equals(oldProdId);
+        boolean lotChanged = !newLot.equalsIgnoreCase(oldLot);
+
+        if (prodIdChanged) {
+            if (!oldProdId.isEmpty() && rollingRepo.findFirstByBatchId(newProdId).isPresent()) {
+                return "Batch No '" + newProdId + "' already exists in Rolling records.";
+            }
+        }
+        if (lotChanged) {
+            boolean lotLocked = "CONSOLIDATED".equals(pb.getStatus())
+                    || pb.getStockProductionId() != null
+                    || isUsedInBlending(pb);
+            if (lotLocked) {
+                return "Lot ID cannot be changed after consolidation or blending.";
+            }
+        }
+
+        if (prodIdChanged) {
+            if (!oldProdId.isEmpty()) {
+                syncBatchIdAcrossChain(oldProdId, newProdId);
+            } else {
+                pb.setProductionId(newProdId);
+                productionRepo.save(pb);
+            }
+        }
+
+        if (lotChanged) {
+            pb.setLotNumber(newLot);
+            productionRepo.save(pb);
+            if (rp != null) {
+                rp.setLotNumber(newLot);
+                rp.setProductionLotNo(newLot);
+                rollingRepo.save(rp);
+            }
+            for (String subId : BatchIdUtils.splitSubBatchIds(newProdId)) {
+                List<WitheringPoint> wRows = witheringRepo.findAll().stream()
+                        .filter(w -> w.getBatchId() != null && w.getBatchId().trim().equals(subId))
+                        .collect(Collectors.toList());
+                for (WitheringPoint w : wRows) {
+                    w.setProductionLotNo(newLot);
+                }
+                if (!wRows.isEmpty()) {
+                    witheringRepo.saveAll(wRows);
+                }
+            }
+        }
+        return null;
+    }
+
+    @PostMapping("/qa/drying/update-batch")
+    @Transactional
+    public String updateDryingBatchAndLot(@RequestParam Long id,
+                                          @RequestParam String productionId,
+                                          @RequestParam String lotNumber,
+                                          HttpSession session, RedirectAttributes ra) {
+        if (!"QA".equals(session.getAttribute("role"))) return "redirect:/login";
+        String username = (String) session.getAttribute("username");
+        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (admin == null || !permissionService.hasPermission(admin, "QA_EDIT_DRYING_RECORD")) {
+            ra.addFlashAttribute("error", "You don't have permission to edit drying records.");
+            return "redirect:/qa-drying-records";
+        }
+        ProductionBatch pb = productionRepo.findById(id).orElse(null);
+        if (pb == null) {
+            ra.addFlashAttribute("error", "Drying record was not found.");
+            return "redirect:/qa-drying-records";
+        }
+        RollingPoint rp = findRollingFor(pb);
+        String oldProdId = pb.getProductionId() != null ? pb.getProductionId().trim() : "";
+        String oldLot = pb.getLotNumber() != null ? pb.getLotNumber().trim() : "";
+
+        String err = applyDryingBatchAndLotEdit(pb, rp, productionId, lotNumber);
+        if (err != null) {
+            ra.addFlashAttribute("error", err);
+            return "redirect:/qa-drying-records";
+        }
+
+        NotificationEvent ev = new NotificationEvent();
+        ev.setEventType("DRYING_CORRECTION");
+        ev.setMessage(username + " edited Batch/Lot ID in QA Drying: Batch '" + oldProdId + "' -> '"
+                + pb.getProductionId() + "', Lot '" + oldLot + "' -> '" + pb.getLotNumber() + "'");
+        notificationRepo.save(ev);
+        ra.addFlashAttribute("successMessage", "Batch/Lot ID updated.");
+        return "redirect:/qa-drying-records";
+    }
+
     @PostMapping("/qa/drying/update")
-    public String updateDrying(@RequestParam Long id, @RequestParam Double inletTemp, @RequestParam Double outletTemp,
+    @Transactional
+    public String updateDrying(@RequestParam Long id,
+                               @RequestParam(required = false) String productionId,
+                               @RequestParam(required = false) String lotNumber,
+                               @RequestParam Double inletTemp, @RequestParam Double outletTemp,
                                @RequestParam Double m1, @RequestParam Double m2,
                                @RequestParam Double m3, @RequestParam Double mbb,
                                @RequestParam Double d1, @RequestParam Double d2,
@@ -1623,6 +1930,15 @@ public class QAController {
             ra.addFlashAttribute("error", "Dry output (" + round(dryTotal) + " kg) can't exceed rolled total (" + round(rolled) + " kg).");
             return "redirect:/qa-drying-records";
         }
+
+        String targetProdId = (productionId != null && !productionId.isBlank()) ? productionId : pb.getProductionId();
+        String targetLot = (lotNumber != null && !lotNumber.isBlank()) ? lotNumber : pb.getLotNumber();
+        String idErr = applyDryingBatchAndLotEdit(pb, rp, targetProdId, targetLot);
+        if (idErr != null) {
+            ra.addFlashAttribute("error", idErr);
+            return "redirect:/qa-drying-records";
+        }
+
         double oldDry = nz(rp.getDryD1()) + nz(rp.getDryD2()) + nz(rp.getDryD3()) + nz(rp.getDryBigBulk());
 
         rp.setInletTemperature(inletTemp);

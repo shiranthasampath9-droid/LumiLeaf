@@ -319,12 +319,14 @@ public class MobileWaitingController {
         try {
             List<WaitingPoint> unresolved = resolveUnassignedPending();
             if (!unresolved.isEmpty()) {
+                keepOfficer(redirectAttributes, allParams.get("officerSelect"), allParams.get("customOfficerName"));
                 String ids = unresolved.stream().map(WaitingPoint::getSupplierId).distinct()
                         .collect(Collectors.joining(", "));
                 redirectAttributes.addFlashAttribute("errorMessage",
                         "❌ Add these farmers to the system before finalizing: " + ids);
                 return "redirect:/mobile/waiting_dashboard";
             }
+
             // ✅ FIX #1: Only fetch PENDING records (not already finalized)
             List<WaitingPoint> pendingRecords = waitingRepo.findByStatusOrderByDateDesc("PENDING");
 
@@ -333,6 +335,7 @@ public class MobileWaitingController {
                         "❌ No Records to Finalize: All records have already been finalized or processed.");
                 return "redirect:/mobile/waiting_dashboard";
             }
+
 
             // Validate officer selection
             String finalOfficer = allParams.get("officerSelect");

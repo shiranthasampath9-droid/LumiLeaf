@@ -16,14 +16,22 @@
                     <h4 class="mb-0"><i class="fas fa-edit me-2"></i> Update Record</h4>
                 </div>
                 <div class="card-body p-4">
+                    <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
                     <form th:action="@{/waiting/update}" th:object="${record}" method="post">
                         <input type="hidden" th:field="*{id}">
                         <input type="hidden" th:field="*{waitingOfficer}">
 
                         <div class="mb-3">
                             <label class="form-label fw-bold">Batch ID</label>
-                            <input type="text" th:field="*{batchId}" class="form-control" readonly>
-                            <small class="text-muted">Batch ID cannot be changed.</small>
+                            <input type="text" th:field="*{batchId}" class="form-control">
+                            <small class="text-muted">Edit the Batch ID for this record (leave blank only if unfinalized).</small>
+                        </div>
+
+                        <div class="form-check mb-3" th:if="${record.batchId != null and record.batchId != ''}">
+                            <input class="form-check-input" type="checkbox" name="renameWholeBatch" value="true" id="renameWholeBatch">
+                            <label class="form-check-label small" for="renameWholeBatch">
+                                Rename Batch ID for <strong>all</strong> weighing rows in this batch and sync linked Withering / Rolling / Drying records
+                            </label>
                         </div>
 
                         <div class="mb-3">
