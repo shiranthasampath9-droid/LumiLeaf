@@ -1,6 +1,7 @@
 package com.lumileaf.lumi.model;
 
 import jakarta.persistence.*;
+import org.springframework.format.annotation.DateTimeFormat;
 import java.time.LocalDate;
 
 @Entity
@@ -34,6 +35,12 @@ public class Blending {
     private boolean tcApproved;
 
     private LocalDate blendingDate = LocalDate.now();
+
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate manufactureDate;
+
+    @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
+    private LocalDate expireDate;
 
     private String status = "PENDING";
 
@@ -92,6 +99,12 @@ public class Blending {
 
     public LocalDate getBlendingDate() { return blendingDate; }
     public void setBlendingDate(LocalDate blendingDate) { this.blendingDate = blendingDate; }
+
+    public LocalDate getManufactureDate() { return manufactureDate; }
+    public void setManufactureDate(LocalDate manufactureDate) { this.manufactureDate = manufactureDate; }
+
+    public LocalDate getExpireDate() { return expireDate; }
+    public void setExpireDate(LocalDate expireDate) { this.expireDate = expireDate; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

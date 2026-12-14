@@ -260,6 +260,8 @@ public class BlendingController {
         newLine.setProductName(template.getProductName());
         newLine.setTargetTotalWeight(template.getTargetTotalWeight());
         newLine.setFinishedGoodNumber(template.getFinishedGoodNumber());
+        newLine.setManufactureDate(template.getManufactureDate());
+        newLine.setExpireDate(template.getExpireDate());
         newLine.setStatus("PENDING");
 
         model.addAttribute("groupedBlends", groupedBlends);
@@ -335,6 +337,12 @@ public class BlendingController {
 
         if (blending.getQuantity() == null || blending.getQuantity() <= 0) {
             ra.addFlashAttribute("error", "Quantity must be greater than 0 kg.");
+            return "redirect:/blending";
+        }
+
+        if (blending.getManufactureDate() != null && blending.getExpireDate() != null
+                && blending.getExpireDate().isBefore(blending.getManufactureDate())) {
+            ra.addFlashAttribute("error", "Expire date cannot be earlier than Manufacture date.");
             return "redirect:/blending";
         }
 

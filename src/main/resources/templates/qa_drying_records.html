@@ -269,10 +269,47 @@
 
         /* ─── QA FORM ───────────────────────────── */
         .qa-form {
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
+            gap: 8px;
+            flex-wrap: nowrap;
+        }
+
+        .qa-status-badge {
+            height: 32px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 0 12px;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .qa-status-badge.approved {
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #bbf7d0;
+        }
+        .qa-status-badge.rejected {
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
+        }
+
+        .action-btn-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .action-icon-btn {
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 6px;
         }
 
         .rh-input-wrap { position: relative; }
@@ -324,7 +361,10 @@
 
         .btn-sync {
             height: 32px;
-            padding: 0 16px;
+            padding: 0 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
             background: var(--bg-surface);
             border: 1px solid var(--border-light);
             border-radius: 6px;
@@ -491,7 +531,7 @@
                 <tr>
                     <th>Batch No</th>
                     <th>Lot ID</th>
-                    <th>Constituent Weights (kg)</th>
+                    <th>Dry Output Weights (kg)</th>
                     <th>Moisture by Dhool (%)</th>
                     <th>Officer</th>
                     <th>Temperature</th>
@@ -525,19 +565,19 @@
                         <div class="weights-grid" style="grid-template-columns: repeat(4, 1fr);">
                             <div class="weight-cell">
                                 <span class="wlbl">D1:</span>
-                                <span th:text="${record.dhool1 != null ? record.dhool1 : '0.0'}">0.0</span>
+                                <span th:text="${record.dryDhool1 != null ? record.dryDhool1 : '0.0'}">0.0</span>
                             </div>
                             <div class="weight-cell">
                                 <span class="wlbl">D2:</span>
-                                <span th:text="${record.dhool2 != null ? record.dhool2 : '0.0'}">0.0</span>
+                                <span th:text="${record.dryDhool2 != null ? record.dryDhool2 : '0.0'}">0.0</span>
                             </div>
                             <div class="weight-cell">
                                 <span class="wlbl">D3:</span>
-                                <span th:text="${record.dhool3 != null ? record.dhool3 : '0.0'}">0.0</span>
+                                <span th:text="${record.dryDhool3 != null ? record.dryDhool3 : '0.0'}">0.0</span>
                             </div>
                             <div class="weight-cell">
                                 <span class="wlbl">BB:</span>
-                                <span th:text="${record.bigBulk != null ? record.bigBulk : '0.0'}">0.0</span>
+                                <span th:text="${record.dryBigBulk != null ? record.dryBigBulk : '0.0'}">0.0</span>
                             </div>
                         </div>
                     </td>
@@ -591,15 +631,21 @@
                                 <span class="rh-unit">%</span>
                             </div>
 
-                            <div class="d-flex align-items-center gap-2" th:id="'status-container-' + ${record.id}">
+                            <div class="d-flex align-items-center gap-2 flex-nowrap" th:id="'status-container-' + ${record.id}">
                                 <th:block th:if="${record.status == 'APPROVED'}">
-                                    <span class="badge bg-success px-3 py-2 fs-6 shadow-sm">Approved</span>
+                                    <span class="qa-status-badge approved">
+                                        <i class="fas fa-check-circle"></i> Approved
+                                    </span>
                                 </th:block>
                                 <th:block th:if="${record.status == 'CONSOLIDATED'}">
-                                    <span class="badge bg-success px-3 py-2 fs-6 shadow-sm">Consolidated</span>
+                                    <span class="qa-status-badge approved">
+                                        <i class="fas fa-check-double"></i> Consolidated
+                                    </span>
                                 </th:block>
                                 <th:block th:if="${record.status == 'REJECTED'}">
-                                    <span class="badge bg-danger px-3 py-2 fs-6 shadow-sm">Rejected</span>
+                                    <span class="qa-status-badge rejected">
+                                        <i class="fas fa-times-circle"></i> Rejected
+                                    </span>
                                 </th:block>
 
                                 <th:block th:if="${record.status == 'PENDING' or record.status == 'DRYING'}">
@@ -616,16 +662,16 @@
                         </form>
                     </td>
                     <td>
-                        <div class="d-flex align-items-center gap-1">
+                        <div class="action-btn-group">
                             <th:block th:if="${record.status == 'DRYING' or record.status == 'APPROVED'}">
-                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                <button type="button" class="btn btn-sm btn-outline-secondary action-icon-btn"
                                         th:data-id="${record.id}" onclick="openDryingEdit(this.dataset.id)"
                                         title="Edit drying record">
                                     <i class="fas fa-pen"></i>
                                 </button>
                             </th:block>
                             <th:block th:unless="${record.status == 'DRYING' or record.status == 'APPROVED'}">
-                                <button type="button" class="btn btn-sm btn-outline-secondary"
+                                <button type="button" class="btn btn-sm btn-outline-secondary action-icon-btn"
                                         th:data-id="${record.id}" onclick="openBatchLotEdit(this.dataset.id)"
                                         title="Edit Batch No / Lot ID">
                                     <i class="fas fa-pen"></i>
@@ -636,7 +682,7 @@
                                   th:action="@{/qa/drying/reset}" method="post" class="d-inline"
                                   onsubmit="return confirm('Send this batch back to the rolling officer? The saved drying values and RH reading are cleared.')">
                                 <input type="hidden" name="id" th:value="${record.id}">
-                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Send back to rolling">
+                                <button type="submit" class="btn btn-sm btn-outline-danger action-icon-btn" title="Send back to rolling">
                                     <i class="fas fa-rotate-left"></i>
                                 </button>
                             </form>
@@ -974,7 +1020,7 @@ function handleSyncClick(e) {
                 // Fallback: show returned status badge and disable the row inputs
                 const container = document.getElementById(`status-container-${recordId}`);
                 if (container) {
-                    container.innerHTML = `<span class="badge bg-success px-3 py-2 fs-6 shadow-sm">${data.newStatus}</span>`;
+                    container.innerHTML = `<span class="qa-status-badge approved"><i class="fas fa-check-circle"></i> ${data.newStatus}</span>`;
                     humidityInput.disabled = true;
                     const tr = form.closest('tr');
                     if (tr) tr.classList.add('row-approved');
