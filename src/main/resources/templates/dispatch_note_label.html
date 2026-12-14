@@ -4,66 +4,214 @@
     <meta charset="UTF-8">
     <title>Dispatch Note | LumiLeaf</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <style>
-        body { background-color: #f4f7f6; font-family: 'Inter', sans-serif; padding: 2rem; }
-        .controls-card { max-width: 500px; margin: 0 auto 2rem auto; background: white; border-radius: 12px; padding: 1.5rem; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
-        .package-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-        .package-row input { max-width: 120px; }
-
-        .label-sheet { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; }
-        .dispatch-label {
-            width: 320px;
-            border: 2px solid #000;
-            border-radius: 10px;
-            padding: 16px;
-            text-align: center;
-            background: white;
+        * {
+            box-sizing: border-box;
         }
-        .dispatch-label h5 { font-weight: 800; margin-bottom: 2px; letter-spacing: 0.5px; }
-        .dispatch-label h6 { font-weight: 700; margin-bottom: 10px; }
-        .weight-row { display: flex; justify-content: space-between; font-size: 0.9rem; margin-bottom: 2px; }
-        .weight-row .label { font-weight: 600; text-align: left; }
-        .invoice-line { margin-top: 10px; font-weight: 700; }
-        .lot-line { margin-top: 6px; font-weight: 700; font-size: 1.05rem; }
-        .site-line { font-size: 0.75rem; margin-top: 8px; color: #333; }
+        body {
+            background-color: #f4f7f6;
+            font-family: Arial, Helvetica, sans-serif;
+            padding: 2rem;
+            color: #000000;
+        }
+        .controls-card {
+            max-width: 500px;
+            margin: 0 auto 2rem auto;
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+        }
+        .package-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            margin-bottom: 8px;
+        }
+        .package-row input {
+            max-width: 120px;
+        }
 
-     @page {
-    size: 4in 4in;
-    margin: 0;
-}
-@media print {
-    html, body {
-        background: white;
-        padding: 0;
-        margin: 0;
-        width: 4in;
-    }
-    .controls-card, .no-print { display: none !important; }
-    .label-sheet { display: block; gap: 0; }
-    .dispatch-label {
-        width: 3.76in;
-        height: 3.76in;
-        margin: 0.12in auto;
-        padding: 0.24in 0.22in;
-        border: 2px solid #000;
-        border-radius: 10px;
-        box-sizing: border-box;
-        display: flex;
-        flex-direction: column;
-        justify-content: space-between;
-        overflow: hidden;
-        break-inside: avoid;
-        page-break-inside: avoid;
-        page-break-after: always;
-    }
-    .dispatch-label:last-child { page-break-after: auto; }
-    .dispatch-label h5 { font-size: 20px; margin-bottom: 2px; }
-    .dispatch-label h6 { font-size: 16px; margin-bottom: 10px; }
-    .weight-row { font-size: 15px; margin-bottom: 4px; }
-    .invoice-line { font-size: 15px; margin-top: 8px; }
-    .lot-line { font-size: 15px !important; margin-top: 4px; }
-    .site-line { font-size: 12px; margin-top: 8px; }
-}
+        .label-sheet {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 24px;
+            justify-content: center;
+        }
+
+        /* Clean CorelDRAW-style print label */
+        .dispatch-label {
+            position: relative;
+            overflow: hidden;
+            width: 360px;
+            height: 360px;
+            background: #ffffff;
+            border: 2.5px solid #000000;
+            padding: 14px 18px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
+        }
+        .dispatch-label > *:not(.watermark-logo) {
+            position: relative;
+            z-index: 1;
+        }
+        .watermark-logo {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 210px;
+            height: auto;
+            opacity: 0.08;
+            filter: grayscale(100%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        .label-header {
+            text-align: center;
+            border-bottom: 2px solid #000000;
+            padding-bottom: 7px;
+        }
+        .brand-title {
+            font-size: 19px;
+            font-weight: 900;
+            letter-spacing: 1px;
+            line-height: 1.15;
+            text-transform: uppercase;
+            color: #000000;
+        }
+        .grade-title {
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: 0.8px;
+            margin-top: 3px;
+            text-transform: uppercase;
+            color: #000000;
+        }
+
+        .weight-section {
+            margin: 6px 0;
+            border-top: 1px solid #000000;
+            border-bottom: 1px solid #000000;
+        }
+        .weight-row {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            padding: 5px 2px;
+            border-bottom: 1px solid #cccccc;
+        }
+        .weight-row:last-child {
+            border-bottom: none;
+        }
+        .w-label {
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.4px;
+            text-transform: uppercase;
+        }
+        .w-value {
+            font-size: 16px;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: 0.3px;
+        }
+
+        .dates-row {
+            display: flex;
+            border: 1.5px solid #000000;
+            margin: 4px 0;
+        }
+        .date-cell {
+            flex: 1;
+            padding: 4px 8px;
+            text-align: center;
+        }
+        .date-cell:first-child {
+            border-right: 1.5px solid #000000;
+        }
+        .date-label {
+            font-size: 9.5px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            text-transform: uppercase;
+        }
+        .date-val {
+            font-size: 12.5px;
+            font-weight: 900;
+            font-variant-numeric: tabular-nums;
+            margin-top: 1px;
+        }
+
+        .meta-section {
+            padding: 2px 0;
+        }
+        .meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            font-size: 12px;
+            line-height: 1.45;
+        }
+        .meta-label {
+            font-weight: 700;
+            margin-right: 8px;
+            white-space: nowrap;
+        }
+        .meta-value {
+            font-weight: 800;
+            text-align: right;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .label-footer {
+            border-top: 1.5px solid #000000;
+            padding-top: 5px;
+            text-align: center;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+        }
+
+        @page {
+            size: 4in 4in;
+            margin: 0;
+        }
+        @media print {
+            html, body {
+                background: white;
+                padding: 0;
+                margin: 0;
+                width: 4in;
+            }
+            .controls-card, .no-print {
+                display: none !important;
+            }
+            .label-sheet {
+                display: block;
+                gap: 0;
+            }
+            .dispatch-label {
+                width: 3.76in;
+                height: 3.76in;
+                margin: 0.12in auto;
+                padding: 0.18in 0.20in;
+                border: 2.5px solid #000000;
+                break-inside: avoid;
+                page-break-inside: avoid;
+                page-break-after: always;
+            }
+            .dispatch-label:last-child {
+                page-break-after: auto;
+            }
+        }
     </style>
     <div th:replace="~{fragments/pwa-head :: pwaHead}"></div>
 </head>
@@ -87,10 +235,21 @@
     const grade = /*[[${blend.grade}]]*/ '';
     const invoiceNumber = /*[[${blend.invoiceNumber}]]*/ '';
     const lotNumber = /*[[${blend.batchNumber}]]*/ '';
-const buyerName = /*[[${blend.buyerInfo}]]*/ '';
+    const buyerName = /*[[${blend.buyerInfo}]]*/ '';
+    const manufactureDate = /*[[${blend.manufactureDate != null ? #temporals.format(blend.manufactureDate, 'dd/MM/yyyy') : ''}]]*/ '';
+    const expireDate = /*[[${blend.expireDate != null ? #temporals.format(blend.expireDate, 'dd/MM/yyyy') : ''}]]*/ '';
     const tareWeight = /*[[${tareWeight}]]*/ 1.7;
     const qrCode = /*[[${qrCode}]]*/ '';
     let packages = /*[[${defaultPackages}]]*/ [];
+
+    function escapeHtml(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
 
     function renderPackageInputs() {
         const list = document.getElementById('packageList');
@@ -142,20 +301,62 @@ const buyerName = /*[[${blend.buyerInfo}]]*/ '';
     function renderLabels() {
         const sheet = document.getElementById('labelSheet');
         sheet.innerHTML = '';
+        const mfgDisplay = manufactureDate ? escapeHtml(manufactureDate) : '—';
+        const expDisplay = expireDate ? escapeHtml(expireDate) : '—';
+
         packages.forEach(netWeight => {
             const grossWeight = Math.round((netWeight + tareWeight) * 1000) / 1000;
             const div = document.createElement('div');
             div.className = 'dispatch-label';
             div.innerHTML = `
-                <h5>LUMBINI TEA VALLEY</h5>
-                <h6>ORGANICS ${grade}</h6>
-                <div class="weight-row"><span class="label">NET WEIGHT</span><span>: ${netWeight.toFixed(3)}Kg</span></div>
-                <div class="weight-row"><span class="label">TARE WEIGHT</span><span>: ${tareWeight.toFixed(3)}Kg</span></div>
-                <div class="weight-row"><span class="label">GROSS WEIGHT</span><span>: ${grossWeight.toFixed(3)}Kg</span></div>
-                               <div class="invoice-line">INVOICE NO : ${invoiceNumber}</div>
-               <div class="lot-line">LOT :- ${lotNumber}</div>
-<div class="lot-line" style="font-size:0.85rem;">BUYER : ${buyerName}</div>
-                <div class="site-line">www.lumbiniteavalley.com</div>
+                <img src="/lumbini_logo.png" class="watermark-logo" alt="">
+                <div class="label-header">
+                    <div class="brand-title">LUMBINI TEA VALLEY</div>
+                    <div class="grade-title">ORGANICS &mdash; ${escapeHtml(grade)}</div>
+                </div>
+
+                <div class="weight-section">
+                    <div class="weight-row">
+                        <span class="w-label">NET WEIGHT</span>
+                        <span class="w-value">${netWeight.toFixed(3)} Kg</span>
+                    </div>
+                    <div class="weight-row">
+                        <span class="w-label">TARE WEIGHT</span>
+                        <span class="w-value">${tareWeight.toFixed(3)} Kg</span>
+                    </div>
+                    <div class="weight-row">
+                        <span class="w-label">GROSS WEIGHT</span>
+                        <span class="w-value">${grossWeight.toFixed(3)} Kg</span>
+                    </div>
+                </div>
+
+                <div class="dates-row">
+                    <div class="date-cell">
+                        <div class="date-label">MFG DATE</div>
+                        <div class="date-val">${mfgDisplay}</div>
+                    </div>
+                    <div class="date-cell">
+                        <div class="date-label">EXP DATE</div>
+                        <div class="date-val">${expDisplay}</div>
+                    </div>
+                </div>
+
+                <div class="meta-section">
+                    <div class="meta-row">
+                        <span class="meta-label">INVOICE NO :</span>
+                        <span class="meta-value">${escapeHtml(invoiceNumber)}</span>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label">LOT NO :</span>
+                        <span class="meta-value">${escapeHtml(lotNumber)}</span>
+                    </div>
+                    <div class="meta-row">
+                        <span class="meta-label">BUYER :</span>
+                        <span class="meta-value">${escapeHtml(buyerName)}</span>
+                    </div>
+                </div>
+
+                <div class="label-footer">www.lumbiniteavalley.com</div>
             `;
             sheet.appendChild(div);
         });

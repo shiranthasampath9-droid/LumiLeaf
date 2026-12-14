@@ -90,7 +90,8 @@
     </div>
 
     <div id="blendCardContainer">
-        <div th:each="entry : ${groupedBlends}" class="card blend-card shadow-sm border-0 mb-4" style="border-radius: 15px; overflow: hidden;">
+        <div th:each="entry : ${groupedBlends}" class="card blend-card shadow-sm border-0 mb-4" style="border-radius: 15px; overflow: hidden;"
+             th:attr="data-mfg-date=${entry.value[0].manufactureDate != null ? #temporals.format(entry.value[0].manufactureDate, 'yyyy-MM-dd') : ''}, data-exp-date=${entry.value[0].expireDate != null ? #temporals.format(entry.value[0].expireDate, 'yyyy-MM-dd') : ''}">
             <div class="card-header bg-white d-flex justify-content-between align-items-center py-3 border-bottom">
                 <div>
                     <h5 class="mb-0 fw-bold text-primary invoice-number">
@@ -101,6 +102,8 @@
                         <strong>Buyer:</strong> <span>[[${entry.value[0].buyerInfo}]]</span> |
                         <strong>Blending Number:</strong> <span class="prod-name">[[${entry.value[0].productName ?: 'N/A'}]]</span> |
                         <strong>Finished Good Number:</strong> <span>[[${entry.value[0].finishedGoodNumber ?: 'N/A'}]]</span>
+                        <span th:if="${entry.value[0].manufactureDate != null}"> | <strong>Mfg:</strong> [[${#temporals.format(entry.value[0].manufactureDate, 'dd MMM yyyy')}]]</span>
+                        <span th:if="${entry.value[0].expireDate != null}"> | <strong>Exp:</strong> [[${#temporals.format(entry.value[0].expireDate, 'dd MMM yyyy')}]]</span>
                     </div>
                 </div>
 
@@ -280,6 +283,14 @@
                                 <option value="APPROVED">APPROVED (Deduct Stock)</option>
                             </select>
                         </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Manufacture Date</label>
+                            <input type="date" th:field="*{manufactureDate}" id="manufactureDate" class="form-control rounded-3 border-0 shadow-sm">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label small fw-bold">Expire Date</label>
+                            <input type="date" th:field="*{expireDate}" id="expireDate" class="form-control rounded-3 border-0 shadow-sm">
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer border-0 pb-4 px-4 d-flex justify-content-between mt-3">
@@ -322,7 +333,10 @@
                 }
             });
 
-            invoiceData[inv] = { buyer, product, fg, gradesAdded };
+            const mfgDate = card.getAttribute('data-mfg-date') || '';
+            const expDate = card.getAttribute('data-exp-date') || '';
+
+            invoiceData[inv] = { buyer, product, fg, mfgDate, expDate, gradesAdded };
         }
     });
 
@@ -351,6 +365,11 @@
 
             const prodVal = invoiceData[selected].product;
             document.getElementById('recipeSelect').value = prodVal || '';
+
+            const mfgEl = document.getElementById('manufactureDate');
+            const expEl = document.getElementById('expireDate');
+            if (mfgEl) mfgEl.value = invoiceData[selected].mfgDate || '';
+            if (expEl) expEl.value = invoiceData[selected].expDate || '';
 
          // targetTotalWeight is prefilled by Thymeleaf only when editing an existing row
             // (id is set). On "Save & Next Grade", id is cleared to create a new row, so
@@ -449,6 +468,8 @@
      const fg = document.getElementById('finishedGoodNumber').value;
      const prod = document.getElementById('recipeSelect').value;
      const targetWeight = document.getElementById('recipeTargetWeight').value;
+     const mfgDate = document.getElementById('manufactureDate') ? document.getElementById('manufactureDate').value : '';
+     const expDate = document.getElementById('expireDate') ? document.getElementById('expireDate').value : '';
 
      sessionStorage.setItem('keepModalOpen', 'true');
      sessionStorage.setItem('lastInvoice', inv);
@@ -456,6 +477,8 @@
      sessionStorage.setItem('lastFG', fg);
      sessionStorage.setItem('lastProduct', prod);
      sessionStorage.setItem('lastTargetWeight', targetWeight);
+     sessionStorage.setItem('lastMfgDate', mfgDate);
+     sessionStorage.setItem('lastExpDate', expDate);
 
      form.submit();
  }
@@ -474,6 +497,8 @@ function saveAndClose() {
     sessionStorage.removeItem('lastFG');
     sessionStorage.removeItem('lastProduct');
     sessionStorage.removeItem('lastTargetWeight');
+    sessionStorage.removeItem('lastMfgDate');
+    sessionStorage.removeItem('lastExpDate');
 
     form.submit();
 }
@@ -593,6 +618,9 @@ function validateInvoiceNumberPresent() {
     sessionStorage.removeItem('lastBuyer');
     sessionStorage.removeItem('lastFG');
     sessionStorage.removeItem('lastProduct');
+    sessionStorage.removeItem('lastTargetWeight');
+    sessionStorage.removeItem('lastMfgDate');
+    sessionStorage.removeItem('lastExpDate');
 
     currentMaxStock = 0;
     document.getElementById('maxQtyLabel').style.display = 'none';
@@ -603,6 +631,8 @@ function validateInvoiceNumberPresent() {
     if(document.getElementById('finishedGoodNumber')) document.getElementById('finishedGoodNumber').value = '';
     if(document.getElementById('quantity')) document.getElementById('quantity').value = '';
     if(document.getElementById('id')) document.getElementById('id').value = '';
+    if(document.getElementById('manufactureDate')) document.getElementById('manufactureDate').value = '';
+    if(document.getElementById('expireDate')) document.getElementById('expireDate').value = '';
 
     // Ensure this truly clears when creating a completely new blend
     document.getElementById('recipeSelect').value = '';
@@ -730,6 +760,8 @@ if (idInput && idInput.value && idInput.value.trim() !== '' && idInput.value !==
     if(document.getElementById('finishedGoodNumber')) document.getElementById('finishedGoodNumber').value = sessionStorage.getItem('lastFG') || '';
     if(document.getElementById('recipeSelect')) document.getElementById('recipeSelect').value = sessionStorage.getItem('lastProduct') || '';
     if(document.getElementById('recipeTargetWeight')) document.getElementById('recipeTargetWeight').value = sessionStorage.getItem('lastTargetWeight') || '';
+    if(document.getElementById('manufactureDate')) document.getElementById('manufactureDate').value = sessionStorage.getItem('lastMfgDate') || '';
+    if(document.getElementById('expireDate')) document.getElementById('expireDate').value = sessionStorage.getItem('lastExpDate') || '';
 
     if(idInput) idInput.value = '';
     sessionStorage.removeItem('keepModalOpen');

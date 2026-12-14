@@ -8,400 +8,373 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <style>
         :root {
-            --leaf-green: #2e7d32;
-            --leaf-light: #4caf50;
-            --industrial-gray: #455a64;
-            --soft-bg: #f5f7fa;
-            --card-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-            --card-shadow-hover: 0 8px 24px rgba(0, 0, 0, 0.12);
+            --leaf-green: #1f6f43;
+            --leaf-light: #2e8b57;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border-light: #e2e8f0;
+            --bg-body: #f8fafc;
+            --bg-surface: #ffffff;
         }
 
         * { margin: 0; padding: 0; box-sizing: border-box; }
 
         body {
-            background: linear-gradient(135deg, var(--soft-bg) 0%, #ffffff 100%);
-            padding: 30px 20px;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            color: var(--industrial-gray);
+            background: var(--bg-body);
+            padding: 28px 24px;
+            font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            color: var(--text-main);
             min-height: 100vh;
         }
 
+        .page-shell {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        /* Header */
         .header-section {
             background: linear-gradient(135deg, var(--leaf-green) 0%, var(--leaf-light) 100%);
-            color: white;
-            padding: 40px;
-            border-radius: 16px;
-            margin-bottom: 40px;
-            box-shadow: var(--card-shadow);
+            color: #ffffff;
+            padding: 24px 28px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 16px;
         }
 
         .header-section h2 {
-            font-size: 2rem;
+            font-size: 1.45rem;
             font-weight: 700;
-            margin-bottom: 8px;
-            letter-spacing: -0.5px;
+            margin: 0 0 4px 0;
+            letter-spacing: -0.02em;
+            display: flex;
+            align-items: center;
+            gap: 10px;
         }
 
         .header-section p {
-            font-size: 1rem;
-            opacity: 0.95;
+            font-size: 0.875rem;
+            color: rgba(255, 255, 255, 0.88);
             margin: 0;
         }
 
-        .controls-section {
-            display: flex;
-            gap: 20px;
-            align-items: center;
-            margin-bottom: 30px;
-            flex-wrap: wrap;
-        }
-
-        .search-wrapper {
-            flex: 1;
-            min-width: 300px;
-        }
-
-        .search-bar {
-            border-radius: 12px;
-            border: 2px solid #e0e0e0;
-            padding: 14px 20px;
-            font-size: 0.95rem;
-            transition: all 0.3s ease;
-            background: white;
-        }
-
-        .search-bar:focus {
-            border-color: var(--leaf-green);
-            box-shadow: 0 0 0 3px rgba(46, 125, 50, 0.1);
-            outline: none;
-        }
-
-        .input-group-text {
-            background: white !important;
-            border: 2px solid #e0e0e0 !important;
-            border-right: none !important;
-            color: #90a4ae;
-        }
-
-        .search-bar {
-            border-left: none !important;
-            border: 2px solid #e0e0e0 !important;
-        }
-
-        .search-bar:focus ~ .input-group-text,
-        .input-group:has(.search-bar:focus) .input-group-text {
-            border-color: var(--leaf-green) !important;
-        }
-
         .back-btn {
-            padding: 12px 28px;
-            border-radius: 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 18px;
+            border-radius: 8px;
+            font-size: 0.85rem;
             font-weight: 600;
-            border: 2px solid var(--leaf-green);
-            color: var(--leaf-green);
-            transition: all 0.3s ease;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            color: #ffffff;
+            text-decoration: none;
+            transition: background 0.15s ease, border-color 0.15s ease;
             white-space: nowrap;
         }
 
         .back-btn:hover {
-            background: var(--leaf-green);
-            color: white;
-            transform: translateX(-4px);
+            background: rgba(255, 255, 255, 0.28);
+            border-color: rgba(255, 255, 255, 0.55);
+            color: #ffffff;
         }
 
+        /* Search Bar */
+        .controls-section {
+            margin-bottom: 18px;
+        }
+
+        .search-input-group {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-light);
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            padding: 0 14px;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+
+        .search-input-group:focus-within {
+            border-color: var(--leaf-green);
+            box-shadow: 0 0 0 3px rgba(31, 111, 67, 0.1);
+        }
+
+        .search-input-group i {
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            margin-right: 10px;
+        }
+
+        .search-bar {
+            border: none;
+            background: transparent;
+            width: 100%;
+            padding: 11px 4px;
+            font-size: 0.9rem;
+            color: var(--text-main);
+            outline: none;
+        }
+
+        .search-bar::placeholder {
+            color: #94a3b8;
+        }
+
+        /* Table Card */
         .table-container {
-            background: white;
-            border-radius: 16px;
-            box-shadow: var(--card-shadow);
-            overflow: hidden;
-            border: 1px solid #eceff1;
-            transition: box-shadow 0.3s ease;
-        }
-
-        .table-container:hover {
-            box-shadow: var(--card-shadow-hover);
+            background: var(--bg-surface);
+            border: 1px solid var(--border-light);
+            border-radius: 12px;
+            overflow-x: auto;
         }
 
         .table {
+            width: 100%;
             margin: 0;
-        }
-
-        .table thead {
-            background: linear-gradient(135deg, #f5f7fa 0%, #eeeeee 100%);
-            border-bottom: 2px solid #e0e0e0;
+            border-collapse: collapse;
         }
 
         .table thead th {
+            background: #f8fafc;
+            border-bottom: 1px solid var(--border-light);
+            font-size: 0.72rem;
             font-weight: 700;
-            color: var(--industrial-gray);
-            padding: 20px;
-            font-size: 0.95rem;
             text-transform: uppercase;
-            letter-spacing: 0.5px;
-            border: none;
+            letter-spacing: 0.05em;
+            color: var(--text-muted);
+            padding: 13px 16px;
+            white-space: nowrap;
         }
 
         .table tbody tr {
-            border-bottom: 1px solid #f0f0f0;
-            transition: all 0.3s ease;
+            border-bottom: 1px solid #f1f5f9;
+            background: #ffffff;
+            transition: background 0.12s ease;
+        }
+
+        .table tbody tr:last-child {
+            border-bottom: none;
         }
 
         .table tbody tr:hover {
-            background: #fafafa;
-            box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.05);
+            background: #f8fafc;
         }
 
         .table tbody td {
-            padding: 18px 20px;
+            padding: 14px 16px;
             vertical-align: middle;
+            font-size: 0.875rem;
+            border: none;
         }
 
-        .badge-batch {
-            background: linear-gradient(135deg, var(--industrial-gray) 0%, #546e7a 100%);
-            color: white;
-            padding: 8px 14px;
-            border-radius: 8px;
+        /* Cell Components */
+        .batch-id-text {
             font-weight: 700;
-            font-family: 'Courier New', monospace;
-            font-size: 0.9rem;
-            display: inline-block;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+            color: var(--text-main);
+            font-size: 0.875rem;
+            white-space: nowrap;
         }
 
         .batch-date {
-            color: #78909c;
-            font-size: 0.8rem;
-            font-weight: 600;
-            margin-top: 6px;
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            margin-top: 2px;
+            font-variant-numeric: tabular-nums;
         }
 
         .time-display {
-            display: flex;
+            display: inline-flex;
             align-items: center;
-            gap: 8px;
+            gap: 6px;
             font-weight: 600;
-            color: var(--industrial-gray);
+            color: var(--text-main);
+            font-size: 0.84rem;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
         }
 
         .time-display i {
-            color: var(--leaf-green);
-            font-size: 1.1rem;
+            color: var(--text-muted);
+            font-size: 0.82rem;
         }
 
         .duration-badge {
-            background: linear-gradient(135deg, #e3f2fd 0%, #bbdefb 100%);
-            color: #1565c0;
-            padding: 8px 14px;
-            border-radius: 20px;
-            font-weight: 700;
-            font-size: 0.85rem;
-            border: 1.5px solid #90caf9;
-            display: inline-block;
-            box-shadow: 0 2px 6px rgba(21, 101, 192, 0.15);
+            display: inline-flex;
+            align-items: center;
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-weight: 600;
+            font-size: 0.78rem;
+            white-space: nowrap;
+            background: #eff6ff;
+            color: #1d4ed8;
+            border: 1px solid #bfdbfe;
+            font-variant-numeric: tabular-nums;
         }
 
         .duration-alert {
-            background: linear-gradient(135deg, #fff3e0 0%, #ffe0b2 100%);
-            color: #e65100;
-            border-color: #ffb74d;
-            box-shadow: 0 2px 6px rgba(230, 81, 0, 0.15);
+            background: #fff7ed;
+            color: #c2410c;
+            border-color: #fed7aa;
         }
 
-        .weight-display {
-            background: #fafafa;
-            padding: 10px 12px;
-            border-radius: 8px;
-            border-left: 4px solid var(--leaf-green);
+        .weights-stack {
+            display: flex;
+            flex-direction: column;
+            gap: 3px;
+            font-size: 0.82rem;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
         }
 
-        .weight-display .label {
-            font-size: 0.75rem;
+        .weight-line {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .weight-tag {
+            font-size: 0.68rem;
             font-weight: 700;
             text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-bottom: 4px;
+            letter-spacing: 0.04em;
+            width: 34px;
         }
 
-        .weight-display .value {
-            font-size: 0.95rem;
+        .weight-tag.in { color: #15803d; }
+        .weight-tag.out { color: #b91c1c; }
+
+        .weight-num {
+            font-weight: 600;
+            color: var(--text-main);
+        }
+
+        .loss-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 10px;
+            border-radius: 999px;
             font-weight: 700;
-            color: var(--industrial-gray);
-        }
-
-        .weight-display .in {
-            color: var(--leaf-green);
-            border-left-color: var(--leaf-green);
-        }
-
-        .weight-display .out {
-            color: #d32f2f;
-            border-left-color: #d32f2f;
-            margin-top: 8px;
-        }
-
-        .loss-container {
-            padding: 10px 16px;
-            border-radius: 10px;
-            font-weight: 800;
-            display: inline-block;
-            font-size: 0.9rem;
-            text-align: center;
-            min-width: 70px;
-            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+            font-size: 0.8rem;
+            white-space: nowrap;
+            font-variant-numeric: tabular-nums;
         }
 
         .loss-normal {
-            background: linear-gradient(135deg, #e8f5e9 0%, #c8e6c9 100%);
-            color: #1b5e20;
-            border: 1.5px solid #81c784;
+            background: #dcfce7;
+            color: #166534;
+            border: 1px solid #bbf7d0;
         }
 
         .loss-warning {
-            background: linear-gradient(135deg, #ffebee 0%, #ffcdd2 100%);
-            color: #b71c1c;
-            border: 1.5px solid #ef5350;
+            background: #fee2e2;
+            color: #991b1b;
+            border: 1px solid #fecaca;
         }
 
         .labor-team {
             display: flex;
             align-items: center;
-            gap: 8px;
-            color: var(--industrial-gray);
-            font-weight: 500;
+            gap: 7px;
+            color: var(--text-main);
+            font-size: 0.84rem;
         }
 
         .labor-team i {
-            color: var(--leaf-green);
-            font-size: 1rem;
+            color: var(--text-muted);
+            font-size: 0.82rem;
         }
 
         .officer-name {
-            font-weight: 700;
-            color: var(--industrial-gray);
-            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-main);
+            font-size: 0.84rem;
+            white-space: nowrap;
         }
 
-        .empty-state {
-            text-align: center;
-            padding: 60px 20px;
-            color: #90a4ae;
+        .action-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
         }
 
-        .empty-state i {
-            font-size: 3rem;
-            color: #cfd8dc;
-            margin-bottom: 20px;
+        .action-icon-btn {
+            width: 32px;
+            height: 32px;
+            padding: 0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 6px;
         }
 
-        .empty-state p {
-            font-size: 1.1rem;
-            margin: 0;
-        }
-
-        /* Responsive Design */
-        @media (max-width: 768px) {
-            .header-section {
-                padding: 30px 20px;
-            }
-
-            .header-section h2 {
-                font-size: 1.5rem;
-            }
-
-            .controls-section {
-                flex-direction: column;
-                gap: 15px;
-            }
-
-            .search-wrapper {
-                width: 100%;
-                min-width: auto;
-            }
-
-            .back-btn {
-                width: 100%;
-            }
-
-            .table-container {
-                overflow-x: auto;
-            }
-
-            .table thead th,
-            .table tbody td {
-                padding: 12px 10px;
-                font-size: 0.85rem;
-            }
-
-            .badge-batch {
-                font-size: 0.8rem;
-                padding: 6px 10px;
-            }
-        }
-
-        /* Loading Animation */
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-
-        .table tbody tr {
-            animation: fadeIn 0.3s ease-in-out;
-        }
-
-        /* No Results Message */
         .no-results-message {
             display: none;
             text-align: center;
-            padding: 40px;
-            color: #90a4ae;
+            padding: 36px 20px;
+            color: var(--text-muted);
         }
 
         .no-results-message.show {
             display: block;
         }
+
+        .no-results-message i {
+            font-size: 1.5rem;
+            margin-bottom: 8px;
+            color: #94a3b8;
+        }
+
+        @media (max-width: 768px) {
+            body { padding: 16px 12px; }
+            .header-section { padding: 18px 20px; }
+            .back-btn { width: 100%; justify-content: center; }
+        }
     </style>
     <div th:replace="~{fragments/pwa-head :: pwaHead}"></div>
 </head>
 <body>
-<div class="container-fluid" style="max-width: 1400px;">
+<div class="page-shell">
     <!-- Header Section -->
     <div class="header-section">
-        <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
-            <div>
-                <h2><i class="fas fa-leaf me-3"></i>Withering Quality Analysis</h2>
-                <p>Reviewing 12-18h cycle efficiency and labor performance</p>
-            </div>
-            <a th:href="@{/qa_dashboard}" class="btn back-btn">
-                <i class="fas fa-arrow-left me-2"></i>Back to Dashboard
-            </a>
+        <div>
+            <h2><i class="fas fa-leaf"></i> Withering Quality Analysis</h2>
+            <p>Reviewing 12–18h cycle efficiency and labor performance</p>
         </div>
+        <a th:href="@{/qa_dashboard}" class="back-btn">
+            <i class="fas fa-arrow-left"></i> Back to Dashboard
+        </a>
     </div>
+
     <div th:if="${error}" class="alert alert-danger" th:text="${error}"></div>
     <div th:if="${successMessage}" class="alert alert-success" th:text="${successMessage}"></div>
 
-    <!-- Controls Section -->
+    <!-- Search Bar -->
     <div class="controls-section">
-        <div class="search-wrapper">
-            <div class="input-group shadow-sm">
-                <span class="input-group-text"><i class="fas fa-search"></i></span>
-                <input type="text" id="witheringSearch" class="form-control search-bar"
-                       placeholder="Search Batch ID, Labors, or Officers..." onkeyup="filterWitheringTable()">
-            </div>
+        <div class="search-input-group">
+            <i class="fas fa-search"></i>
+            <input type="text" id="witheringSearch" class="search-bar"
+                   placeholder="Search Batch ID, Labors, or Officers..." onkeyup="filterWitheringTable()">
         </div>
     </div>
 
     <!-- Table Container -->
-    <div class="table-container shadow-sm">
-        <table class="table table-hover align-middle mb-0" id="witheringTable">
+    <div class="table-container">
+        <table class="table align-middle" id="witheringTable">
             <thead>
             <tr>
-                <th>Batch Details</th>
-                <th>Time (Start - End)</th>
+                <th>Batch</th>
+                <th>Time</th>
                 <th>Duration</th>
-                <th>Weights (Fresh/Withered)</th>
+                <th>Fresh / Withered</th>
                 <th>Moisture Loss</th>
                 <th>Labor Team</th>
-                <th class="text-center">Recorded By</th>
+                <th>Recorded By</th>
                 <th class="text-center">Actions</th>
             </tr>
             </thead>
@@ -409,10 +382,8 @@
             <tr th:each="record : ${witheringRecords}">
                 <!-- Batch Details -->
                 <td>
-                    <div>
-                        <span class="badge-batch" th:text="${record.batchId ?: 'UNKNOWN'}">WTH/10/2</span>
-                        <div class="batch-date" th:text="${record.date ?: 'No Date'}">2026-03-09</div>
-                    </div>
+                    <div class="batch-id-text" th:text="${record.batchId ?: 'UNKNOWN'}">WTH/10/2</div>
+                    <div class="batch-date" th:text="${record.date ?: 'No Date'}">2026-03-09</div>
                 </td>
 
                 <!-- Time Display -->
@@ -420,7 +391,7 @@
                     <div class="time-display">
                         <i class="far fa-clock"></i>
                         <span th:text="${record.startTime != null ? record.startTime : '--:--'}">12:35</span>
-                        <span class="text-muted">-</span>
+                        <span class="text-muted">–</span>
                         <span th:text="${record.endTime != null ? record.endTime : '--:--'}">09:35</span>
                     </div>
                 </td>
@@ -438,25 +409,27 @@
 
                 <!-- Weights -->
                 <td>
-                    <div class="weight-display in">
-                        <div class="label"><i class="fas fa-arrow-down me-1" style="color: var(--leaf-green);"></i>Input</div>
-                        <div class="value" th:text="${record.intakeWeight != null ? record.intakeWeight + ' kg' : '0.0 kg'}">500 kg</div>
-                    </div>
-                    <div class="weight-display out">
-                        <div class="label"><i class="fas fa-arrow-up me-1" style="color: #d32f2f;"></i>Output</div>
-                        <div class="value" th:text="${record.witheredWeight != null ? record.witheredWeight + ' kg' : '0.0 kg'}">280 kg</div>
+                    <div class="weights-stack">
+                        <div class="weight-line">
+                            <span class="weight-tag in">IN</span>
+                            <span class="weight-num" th:text="${record.intakeWeight != null ? record.intakeWeight + ' kg' : '0.0 kg'}">500 kg</span>
+                        </div>
+                        <div class="weight-line">
+                            <span class="weight-tag out">OUT</span>
+                            <span class="weight-num" th:text="${record.witheredWeight != null ? record.witheredWeight + ' kg' : '0.0 kg'}">280 kg</span>
+                        </div>
                     </div>
                 </td>
 
                 <!-- Moisture Loss -->
                 <td>
-                    <div th:with="before=${record.intakeWeight != null ? record.intakeWeight : 0.0},
+                    <span th:with="before=${record.intakeWeight != null ? record.intakeWeight : 0.0},
                                    after=${record.witheredWeight != null ? record.witheredWeight : 0.0},
                                    loss=${(before > 0) ? ((before - after) / before) * 100 : 0.0}"
-                         th:class="${loss >= 45 and loss <= 55 ? 'loss-container loss-normal' : 'loss-container loss-warning'}">
-                        <i class="fas fa-tint me-1"></i>
+                          th:class="${loss >= 45 and loss <= 55 ? 'loss-pill loss-normal' : 'loss-pill loss-warning'}">
+                        <i class="fas fa-tint"></i>
                         <span th:text="${#numbers.formatDecimal(loss, 1, 1) + '%'}">44.0%</span>
-                    </div>
+                    </span>
                 </td>
 
                 <!-- Labor Team -->
@@ -468,25 +441,30 @@
                 </td>
 
                 <!-- Recorded By -->
-                <td class="text-center">
+                <td>
                     <div class="officer-name" th:text="${record.officerName ?: 'Unknown'}">Kamal Perera</div>
                 </td>
 
+                <!-- Actions -->
                 <td class="text-center text-nowrap">
-                    <button type="button" class="btn btn-sm btn-outline-success me-1"
-                            th:data-batch="${record.batchId}"
-                            th:data-officer="${record.officerName}"
-                            th:data-labors="${record.labors}"
-                            th:data-start="${record.startTime}"
-                            th:data-end="${record.endTime}"
-                            th:data-withered="${record.witheredWeight}"
-                            onclick="openEdit(this)"><i class="fas fa-pen"></i></button>
-                    <form th:action="@{/qa/withering/delete}" method="post" class="d-inline"
-                          onsubmit="return confirm('Delete the withering record for this batch? This cannot be undone.')">
-                        <input type="hidden" name="batchId" th:value="${record.batchId}">
-                        <button type="submit" class="btn btn-sm btn-outline-danger"><i class="fas fa-trash"></i></button>
-                    </form>
-                </td>
+                    <div class="action-group">
+                        <button type="button" class="btn btn-sm btn-outline-success action-icon-btn"
+                                th:data-batch="${record.batchId}"
+                                th:data-officer="${record.officerName}"
+                                th:data-labors="${record.labors}"
+                                th:data-start="${record.startTime}"
+                                th:data-end="${record.endTime}"
+                                th:data-withered="${record.witheredWeight}"
+                                onclick="openEdit(this)"
+                                title="Edit record"><i class="fas fa-pen"></i></button>
+                        <form th:action="@{/qa/withering/delete}" method="post" class="d-inline"
+                              onsubmit="return confirm('Delete the withering record for this batch? This cannot be undone.')">
+                            <input type="hidden" name="batchId" th:value="${record.batchId}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger action-icon-btn" title="Delete record">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </form>
+                    </div>
                 </td>
             </tr>
             </tbody>
@@ -495,7 +473,7 @@
         <!-- No Results Message -->
         <div class="no-results-message" id="noResultsMsg">
             <i class="fas fa-search"></i>
-            <p>No withering records found matching your search.</p>
+            <p class="mb-0">No withering records found matching your search.</p>
         </div>
     </div>
 </div>
@@ -537,6 +515,20 @@
         document.getElementById('e_withered').value = btn.dataset.withered || '';
         new bootstrap.Modal(document.getElementById('editModal')).show();
     }
-    </script>
+
+    function filterWitheringTable() {
+        const q = (document.getElementById('witheringSearch').value || '').toLowerCase().trim();
+        const rows = document.querySelectorAll('#witheringTable tbody tr');
+        let visible = 0;
+        rows.forEach(row => {
+            const text = row.innerText.toLowerCase();
+            const show = !q || text.includes(q);
+            row.style.display = show ? '' : 'none';
+            if (show) visible++;
+        });
+        const noRes = document.getElementById('noResultsMsg');
+        if (noRes) noRes.classList.toggle('show', visible === 0);
+    }
+</script>
 </body>
 </html>
