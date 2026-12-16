@@ -96,7 +96,7 @@ public class MobileWaitingController {
             if (isKnownSection(r.getSection())) continue;
             Optional<Supplier> s = (r.getSupplierId() == null)
                     ? Optional.empty()
-                    : supplierRepo.findBySupplierId(r.getSupplierId().trim());
+                    : supplierRepo.findActiveBySupplierId(r.getSupplierId().trim());
             if (s.isPresent() && isKnownSection(s.get().getSection())) {
                 r.setSupplierName(s.get().getName());
                 r.setSection(s.get().getSection());
@@ -202,6 +202,7 @@ public class MobileWaitingController {
             int unparseableDateCount = 0;
             List<String> unparseableSamples = new java.util.ArrayList<>();
             Set<String> unknownIds = new LinkedHashSet<>();
+            Set<String> deletedIds = new LinkedHashSet<>();
 
             List<WaitingPoint> existingRecords = waitingRepo.findAll();
 
@@ -248,12 +249,18 @@ public class MobileWaitingController {
                 wp.setDate(recordDate);
                 wp.setSupplierId(farmerId);
 
-                Optional<Supplier> matchedSupplier = supplierRepo.findBySupplierId(farmerId);
+                // after
+                Optional<Supplier> matchedSupplier = supplierRepo.findActiveBySupplierId(farmerId);
+                if (matchedSupplier.isEmpty() && supplierRepo.existsBySupplierIdAndStatus(farmerId, "DELETED")) {
+                    deletedIds.add(farmerId);
+                    continue;
+                }
                 wp.setSupplierName(matchedSupplier.map(Supplier::getName).orElse(""));
                 String sec = matchedSupplier.map(Supplier::getSection)
                         .filter(MobileWaitingController::isKnownSection).orElse("UNASSIGNED");
                 wp.setSection(sec);
                 if ("UNASSIGNED".equals(sec)) unknownIds.add(farmerId);
+
 
                 wp.setGrossWeight(grossWeight);
                 wp.setBags(bags);
@@ -291,6 +298,10 @@ public class MobileWaitingController {
                         .append(String.join(", ", unknownIds.stream().limit(5).toList()))
                         .append(unknownIds.size() > 5 ? ", ..." : "")
                         .append("). Add them below before finalizing.");
+            }
+            if (!deletedIds.isEmpty()) {
+                msg.append(" Skipped rows for deleted supplier ID(s): ")
+                        .append(String.join(", ", deletedIds)).append(".");
             }
             redirectAttributes.addFlashAttribute("successMessage", msg.toString());
 
@@ -474,7 +485,12 @@ public class MobileWaitingController {
             ra.addFlashAttribute("errorMessage", "Supplier ID, name and a valid section are required.");
             return "redirect:/mobile/waiting_dashboard";
         }
-        Optional<Supplier> existing = supplierRepo.findBySupplierId(id);
+        // after
+        Optional<Supplier> existing = supplierRepo.findActiveBySupplierId(id);
+        if (existing.isEmpty() && supplierRepo.existsBySupplierIdAndStatus(id, "DELETED")) {
+            ra.addFlashAttribute("errorMessage", "Supplier " + id + " was deleted and its ID can't be reused. Use a new ID.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
         if (existing.isPresent()) {
             Supplier s = existing.get();
             if (isKnownSection(s.getSection())) {

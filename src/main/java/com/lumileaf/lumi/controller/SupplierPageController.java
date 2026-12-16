@@ -91,7 +91,7 @@ public class SupplierPageController {
         if (normalizedId.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "Supplier ID is required"));
         }
-        Optional<Supplier> supplierOpt = supplierRepository.findBySupplierId(normalizedId);
+        Optional<Supplier> supplierOpt = supplierRepository.findActiveBySupplierId(normalizedId);
         if (supplierOpt.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of("error", "Supplier not found"));
         }
@@ -123,7 +123,7 @@ public class SupplierPageController {
 
 
     private ResponseEntity<?> handlePhotoUpload(String supplierId, MultipartFile file, boolean isLandPhoto) {
-        Optional<Supplier> supplierOpt = supplierRepository.findBySupplierId(supplierId);
+        Optional<Supplier> supplierOpt = supplierRepository.findActiveBySupplierId(supplierId);
         if (supplierOpt.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
@@ -171,7 +171,12 @@ public class SupplierPageController {
     @PostMapping("/supplier/save")
     public String saveSupplier(@ModelAttribute Supplier supplier, HttpSession session) {
         if (session.getAttribute("username") == null) return "redirect:/login";
-        Optional<Supplier> existingSupplier = supplierRepository.findBySupplierId(supplier.getSupplierId());
+        // after
+        Optional<Supplier> existingSupplier = supplierRepository.findActiveBySupplierId(supplier.getSupplierId());
+        if (existingSupplier.isEmpty()
+                && supplierRepository.existsBySupplierIdAndStatus(supplier.getSupplierId(), "DELETED")) {
+            return "redirect:/supplier?error=duplicate_id";
+        }
 
         if (existingSupplier.isPresent()) {
             if (supplier.getId() == null || !existingSupplier.get().getId().equals(supplier.getId())) {
@@ -224,8 +229,12 @@ public class SupplierPageController {
                     String routeName = data[2].trim();
 
                     if (!farmerId.isEmpty()) {
-                        // Database එකේ දැනටමත් මේ Farmer ID එක තියෙනවද බලන්න
-                        Optional<Supplier> existing = supplierRepository.findBySupplierId(farmerId);
+
+                        // after
+                        Optional<Supplier> existing = supplierRepository.findActiveBySupplierId(farmerId);
+                        if (existing.isEmpty() && supplierRepository.existsBySupplierIdAndStatus(farmerId, "DELETED")) {
+                            continue; // deleted ID is never reused
+                        }
 
                         if (existing.isEmpty()) {
                             Supplier newSupplier = new Supplier();
