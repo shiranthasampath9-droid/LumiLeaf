@@ -175,6 +175,61 @@
                         <div th:if="${stock.status == 'REJECTED' && stock.rejectNote != null}" class="text-danger small mt-1">
                             <i class="fas fa-exclamation-circle me-1"></i><strong>Remark:</strong> <span th:text="${stock.rejectNote}">Reason</span>
                         </div>
+
+                        <!-- Batches Inside This Stock Lot -->
+                        <th:block th:with="batches=${lotBatchesMap != null ? lotBatchesMap[stock.id] : null}">
+                            <div class="mt-2 pt-2 border-top"
+                                 th:if="${batches != null and !batches.isEmpty()}">
+                                <div class="d-flex flex-wrap align-items-center gap-1">
+                                    <span class="text-secondary small fw-semibold me-1">
+                                        <i class="fas fa-boxes-stacked me-1"></i>Batches (<span th:text="${#lists.size(batches)}">0</span>):
+                                    </span>
+                                    <span th:each="b : ${batches}"
+                                          class="badge bg-light text-dark border fw-normal"
+                                          style="font-size: 0.75rem;">
+                                        <strong th:text="${b.productionId != null and !b.productionId.isBlank() ? b.productionId : b.lotNumber}">B-1</strong>
+                                        <span class="text-muted"
+                                              th:with="bDate=${b.rollingDate != null ? b.rollingDate : b.productionDate}"
+                                              th:if="${bDate != null}"
+                                              th:text="' · ' + ${bDate}"> · 2026-10-03</span>
+                                        <span class="text-success fw-semibold"
+                                              th:text="' · ' + ${#numbers.formatDecimal(b.actualMadeTea != null ? b.actualMadeTea : 0, 1, 1)} + ' kg'"> · 82.0 kg</span>
+                                    </span>
+                                    <button type="button"
+                                            class="btn btn-link btn-sm p-0 ms-1 text-decoration-none"
+                                            style="font-size: 0.75rem;"
+                                            data-bs-toggle="collapse"
+                                            th:attr="data-bs-target='#batches-detail-' + ${stock.id}">
+                                        <i class="fas fa-chevron-down me-1"></i>Details
+                                    </button>
+                                </div>
+                                <div class="collapse mt-2" th:id="'batches-detail-' + ${stock.id}">
+                                    <table class="table table-sm table-bordered mb-0 bg-white" style="font-size: 0.75rem;">
+                                        <thead class="table-light">
+                                        <tr>
+                                            <th>Batch No</th>
+                                            <th>Lot #</th>
+                                            <th>Rolling Date</th>
+                                            <th class="text-end">Leaf (kg)</th>
+                                            <th>Dry Dhools (kg)</th>
+                                            <th class="text-end">Actual (kg)</th>
+                                        </tr>
+                                        </thead>
+                                        <tbody>
+                                        <tr th:each="b : ${batches}">
+                                            <td class="fw-semibold" th:text="${b.productionId != null ? b.productionId : '-'}"></td>
+                                            <td th:text="${b.lotNumber}"></td>
+                                            <td th:text="${b.rollingDate != null ? b.rollingDate : (b.productionDate != null ? b.productionDate : '-')}"></td>
+                                            <td class="text-end" th:text="${#numbers.formatDecimal(b.greenLeavesQty != null ? b.greenLeavesQty : 0, 1, 1)}"></td>
+                                            <td class="font-monospace"
+                                                th:text="'D1:' + ${b.dryDhool1 ?: 0} + ' D2:' + ${b.dryDhool2 ?: 0} + ' D3:' + ${b.dryDhool3 ?: 0} + ' BB:' + ${b.dryBigBulk ?: 0}"></td>
+                                            <td class="text-end fw-bold text-success" th:text="${#numbers.formatDecimal(b.actualMadeTea != null ? b.actualMadeTea : 0, 1, 1)}"></td>
+                                        </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </th:block>
                     </td>
 
                     <!-- 4. Total Weight -->

@@ -183,11 +183,32 @@ public class ProductionController {
                         : batch.getLotNumber();
                 Optional<RollingPoint> rpOpt = rollingPointRepo.findFirstByBatchId(rpLookupKey);
                 if (rpOpt.isPresent()) {
-                    LocalDate resolvedRollingDate = rpOpt.get().getRollingDate() != null
-                            ? rpOpt.get().getRollingDate()
-                            : rpOpt.get().getEntryDate();
+                    RollingPoint rp = rpOpt.get();
+                    LocalDate resolvedRollingDate = rp.getRollingDate() != null
+                            ? rp.getRollingDate()
+                            : rp.getEntryDate();
                     if (resolvedRollingDate != null && !resolvedRollingDate.equals(batch.getRollingDate())) {
                         batch.setRollingDate(resolvedRollingDate);
+                        needsUpdate = true;
+                    }
+                    if (nz(batch.getDryDhool1()) == 0 && nz(batch.getDryDhool2()) == 0
+                            && nz(batch.getDryDhool3()) == 0 && nz(batch.getDryBigBulk()) == 0
+                            && rp.isDryingCompleted()) {
+                        batch.setDryDhool1(rp.getDryD1());
+                        batch.setDryDhool2(rp.getDryD2());
+                        batch.setDryDhool3(rp.getDryD3());
+                        batch.setDryBigBulk(rp.getDryBigBulk());
+                        needsUpdate = true;
+                    }
+                }
+
+                // Sync Actual Made Tea from sum of drying dhools when Actual is missing/zero
+                if (batch.getActualMadeTea() == null || batch.getActualMadeTea() <= 0) {
+                    double drySum = roundToTwoDecimals(
+                            nz(batch.getDryDhool1()) + nz(batch.getDryDhool2())
+                            + nz(batch.getDryDhool3()) + nz(batch.getDryBigBulk()));
+                    if (drySum > 0) {
+                        batch.setActualMadeTea(drySum);
                         needsUpdate = true;
                     }
                 }
@@ -268,6 +289,14 @@ public class ProductionController {
         if (!batchesToUpdate.isEmpty()) {
             productionRepo.saveAll(batchesToUpdate);
         }
+
+        // Sort newest first by rollingDate (fallback transactionDate / productionDate), then id desc
+        allBatches.sort(Comparator
+                .comparing((ProductionBatch b) -> b.getRollingDate() != null ? b.getRollingDate()
+                        : (b.getTransactionDate() != null ? b.getTransactionDate() : b.getProductionDate()),
+                        Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(b -> b.getId() != null ? b.getId() : 0L)
+                .reversed());
 
         model.addAttribute("batches", allBatches);
         model.addAttribute("newBatch", new ProductionBatch());
@@ -677,7 +706,25 @@ public class ProductionController {
         List<StockProduction> allLots = stockProductionRepo.findAll();
         Collections.reverse(allLots);
 
+        List<ProductionBatch> allBatches = productionRepo.findAll();
+        Map<Long, List<ProductionBatch>> lotBatchesMap = new HashMap<>();
+        for (StockProduction lot : allLots) {
+            List<ProductionBatch> linked = productionRepo.findAllByStockProductionId(lot.getId()).stream()
+                    .filter(b -> !"REJECTED".equals(b.getStatus()))
+                    .collect(Collectors.toList());
+            if (linked.isEmpty() && lot.getLotNumber() != null) {
+                Set<String> lotTokens = Arrays.stream(lot.getLotNumber().split("\\s*\\+\\s*"))
+                        .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
+                linked = allBatches.stream()
+                        .filter(b -> b.getStockProductionId() == null && "CONSOLIDATED".equals(b.getStatus())
+                                && b.getLotNumber() != null && lotTokens.contains(b.getLotNumber().trim()))
+                        .collect(Collectors.toList());
+            }
+            lotBatchesMap.put(lot.getId(), linked);
+        }
+
         model.addAttribute("consolidatedLots", allLots);
+        model.addAttribute("lotBatchesMap", lotBatchesMap);
         return "stock_production";
     }
 

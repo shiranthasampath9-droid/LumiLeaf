@@ -663,14 +663,14 @@
                     </td>
                     <td>
                         <div class="action-btn-group">
-                            <th:block th:if="${record.status == 'DRYING' or record.status == 'APPROVED'}">
+                            <th:block th:if="${record.status == 'PENDING' or record.status == 'DRYING' or record.status == 'APPROVED' or record.status == 'CONSOLIDATED'}">
                                 <button type="button" class="btn btn-sm btn-outline-secondary action-icon-btn"
                                         th:data-id="${record.id}" onclick="openDryingEdit(this.dataset.id)"
                                         title="Edit drying record">
                                     <i class="fas fa-pen"></i>
                                 </button>
                             </th:block>
-                            <th:block th:unless="${record.status == 'DRYING' or record.status == 'APPROVED'}">
+                            <th:block th:unless="${record.status == 'PENDING' or record.status == 'DRYING' or record.status == 'APPROVED' or record.status == 'CONSOLIDATED'}">
                                 <button type="button" class="btn btn-sm btn-outline-secondary action-icon-btn"
                                         th:data-id="${record.id}" onclick="openBatchLotEdit(this.dataset.id)"
                                         title="Edit Batch No / Lot ID">
@@ -708,13 +708,17 @@
         <div class="modal-body">
             <input type="hidden" name="id" id="dr_id">
             <div class="row g-2 mb-3">
-                <div class="col-6">
+                <div class="col-4">
                     <label class="form-label">Batch No</label>
                     <input type="text" class="form-control" name="productionId" id="dr_productionId" required>
                 </div>
-                <div class="col-6">
+                <div class="col-4">
                     <label class="form-label">Lot ID</label>
                     <input type="text" class="form-control" name="lotNumber" id="dr_lotNumber" required>
+                </div>
+                <div class="col-4">
+                    <label class="form-label">Drying Date</label>
+                    <input type="date" class="form-control" name="dryingDate" id="dr_dryingDate">
                 </div>
             </div>
             <p class="small text-muted mb-2" id="dr_lot_note">Editing Batch No / Lot ID syncs linked Weighing, Withering, and Rolling records.</p>
@@ -774,6 +778,7 @@
             .then(v => {
                 document.getElementById('dr_id').value = id;
                 document.getElementById('dr_productionId').value = v.productionId || '';
+                document.getElementById('dr_dryingDate').value = v.dryingDate || '';
                 const lotInput = document.getElementById('dr_lotNumber');
                 lotInput.value = v.lotNumber || '';
                 lotInput.readOnly = !!v.lotLocked;
@@ -998,33 +1003,28 @@ function handleSyncClick(e) {
     })
     .then(data => {
         if (data.success) {
-            // If approved or rejected, remove row from DOM and update internal state
-            if (data.newStatus === 'APPROVED' || data.newStatus === 'REJECTED' || data.newStatus === 'CONSOLIDATED') {
-                const tr = form.closest('tr');
-                if (tr && tr.parentNode) {
-                    // Remove from DOM
-                    tr.parentNode.removeChild(tr);
-
-                    // Remove from our tableData array so pagination and counters stay correct
-                    const idx = tableData.findIndex(item => item.element === tr);
-                    if (idx !== -1) {
-                        tableData.splice(idx, 1);
-                    }
-
-                    // Recalculate pagination and re-render current page safely
-                    totalPages = Math.max(1, Math.ceil(tableData.length / CONFIG.ROWS_PER_PAGE));
-                    if (currentPage > totalPages) currentPage = totalPages;
-                    renderPage(currentPage);
-                }
-            } else {
-                // Fallback: show returned status badge and disable the row inputs
-                const container = document.getElementById(`status-container-${recordId}`);
+            const tr = form.closest('tr');
+            const container = document.getElementById(`status-container-${recordId}`);
+            if (data.newStatus === 'APPROVED' || data.newStatus === 'CONSOLIDATED') {
                 if (container) {
-                    container.innerHTML = `<span class="qa-status-badge approved"><i class="fas fa-check-circle"></i> ${data.newStatus}</span>`;
-                    humidityInput.disabled = true;
-                    const tr = form.closest('tr');
-                    if (tr) tr.classList.add('row-approved');
-                    computeStats();
+                    const isCons = data.newStatus === 'CONSOLIDATED';
+                    container.innerHTML = `<span class="qa-status-badge approved"><i class="fas ${isCons ? 'fa-check-double' : 'fa-check-circle'}"></i> ${isCons ? 'Consolidated' : 'Approved'}</span>`;
+                }
+                humidityInput.disabled = true;
+                if (tr) {
+                    tr.classList.add('row-approved');
+                    const resetForm = tr.querySelector('form[action*="/qa/drying/reset"]');
+                    if (resetForm) resetForm.remove();
+                }
+            } else if (data.newStatus === 'REJECTED') {
+                if (container) {
+                    container.innerHTML = `<span class="qa-status-badge rejected"><i class="fas fa-times-circle"></i> Rejected</span>`;
+                }
+                humidityInput.disabled = true;
+                if (tr) {
+                    tr.classList.remove('row-approved');
+                    const resetForm = tr.querySelector('form[action*="/qa/drying/reset"]');
+                    if (resetForm) resetForm.remove();
                 }
             }
 

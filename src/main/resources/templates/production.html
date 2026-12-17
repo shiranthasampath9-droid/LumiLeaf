@@ -98,6 +98,29 @@
         </div>
     </div>
 
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 nav-buttons">
+        <div class="btn-group btn-group-sm" role="group" id="prodStatusTabs">
+            <button type="button" class="btn btn-dark active" data-status="ALL" onclick="setProdStatusFilter('ALL', this)">All</button>
+            <button type="button" class="btn btn-outline-dark" data-status="PENDING" onclick="setProdStatusFilter('PENDING', this)">Pending</button>
+            <button type="button" class="btn btn-outline-dark" data-status="CONSOLIDATED" onclick="setProdStatusFilter('CONSOLIDATED', this)">Consolidated</button>
+            <button type="button" class="btn btn-outline-dark" data-status="REJECTED" onclick="setProdStatusFilter('REJECTED', this)">Rejected</button>
+        </div>
+
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="small text-muted">Rolling Date:</span>
+            <input type="date" id="prodFromDate" class="form-control form-control-sm" style="width: 140px;" onchange="applyProductionFilters(true)">
+            <span class="small text-muted">to</span>
+            <input type="date" id="prodToDate" class="form-control form-control-sm" style="width: 140px;" onchange="applyProductionFilters(true)">
+            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="resetProdFilters()">Reset</button>
+            <select id="prodPageSize" class="form-select form-select-sm" style="width: 110px;" onchange="applyProductionFilters(true)">
+                <option value="15" selected>15 / page</option>
+                <option value="30">30 / page</option>
+                <option value="50">50 / page</option>
+                <option value="ALL">Show All</option>
+            </select>
+        </div>
+    </div>
+
     <div class="card table-card shadow-sm">
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0" id="productionTable">
@@ -114,7 +137,12 @@
                 </tr>
                 </thead>
                 <tbody>
-                <tr th:each="p : ${batches}" th:classappend="${p.status == 'REJECTED'} ? 'table-danger' : ''" th:id="'row-' + ${p.id}">
+                <tr th:each="p : ${batches}"
+                    th:classappend="${p.status == 'REJECTED'} ? 'table-danger' : ''"
+                    th:id="'row-' + ${p.id}"
+                    th:attr="data-status=${p.status},
+                             data-rolling-date=${p.rollingDate != null ? #temporals.format(p.rollingDate, 'yyyy-MM-dd') : ''},
+                             data-leaf-date=${(p.transactionDate != null ? p.transactionDate : p.productionDate) != null ? #temporals.format(p.transactionDate != null ? p.transactionDate : p.productionDate, 'yyyy-MM-dd') : ''}">
                     <td><input type="checkbox" class="batch-checkbox" th:value="${p.id}"></td>
                     <!-- ✅ FIX #3: Format production date properly with yyyy-MM-dd format -->
                     <!-- ✅ FIX #4: Show earliest weighing date (Green Leaf Arrived Date) from CSV, not approval date -->
@@ -167,6 +195,10 @@
                 </tbody>
             </table>
         </div>
+        <div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 bg-light border-top nav-buttons" id="prodPaginationBar">
+            <div class="small text-muted" id="prodPaginationInfo">Showing 0 of 0</div>
+            <nav><ul class="pagination pagination-sm mb-0" id="prodPaginationList"></ul></nav>
+        </div>
     </div>
 </div>
 
@@ -209,8 +241,13 @@
     const table = document.getElementById('productionTable');
 
     function toggleAll(source) {
-        const checkboxes = document.querySelectorAll('.batch-checkbox');
-        checkboxes.forEach(cb => cb.checked = source.checked);
+        const rows = table.querySelector('tbody').rows;
+        for (let row of rows) {
+            if (row.style.display !== 'none') {
+                const cb = row.querySelector('.batch-checkbox');
+                if (cb) cb.checked = source.checked;
+            }
+        }
     }
     function showFarmerContribution(batchId, lotNumber) {
     fetch(`/api/production/${batchId}/contributions`)
@@ -312,31 +349,112 @@
         });
     }
 
-    // --- 1. SEARCH & CLEAR ---
-    searchInput.addEventListener('keyup', function() {
-        const filter = this.value.toLowerCase();
-        const rows = table.querySelector('tbody').rows;
-        let found = false;
-        clearBtn.style.display = filter === "" ? "none" : "block";
+    // --- 1. SEARCH, FILTERS & PAGINATION ---
+    let prodStatusFilter = 'ALL';
+    let prodCurrentPage = 1;
 
-        for (let row of rows) {
-            row.style.display = row.innerText.toLowerCase().includes(filter) ? "" : "none";
-            if (row.style.display === "") found = true;
-        }
+    function setProdStatusFilter(status, btn) {
+        prodStatusFilter = status;
+        document.querySelectorAll('#prodStatusTabs button').forEach(b => {
+            b.classList.remove('btn-dark', 'active');
+            b.classList.add('btn-outline-dark');
+        });
+        btn.classList.remove('btn-outline-dark');
+        btn.classList.add('btn-dark', 'active');
+        applyProductionFilters(true);
+    }
+
+    function resetProdFilters() {
+        searchInput.value = '';
+        document.getElementById('prodFromDate').value = '';
+        document.getElementById('prodToDate').value = '';
+        setProdStatusFilter('ALL', document.querySelector('#prodStatusTabs button[data-status="ALL"]'));
+    }
+
+    function applyProductionFilters(resetPage = false) {
+        if (resetPage) prodCurrentPage = 1;
+        const filter = searchInput.value.toLowerCase().trim();
+        const fromDate = document.getElementById('prodFromDate').value;
+        const toDate = document.getElementById('prodToDate').value;
+        const pageSizeVal = document.getElementById('prodPageSize').value;
+        const pageSize = pageSizeVal === 'ALL' ? Infinity : parseInt(pageSizeVal, 10);
+
+        clearBtn.style.display = filter === "" ? "none" : "block";
+        const rows = Array.from(table.querySelector('tbody').rows);
+
+        const matched = rows.filter(row => {
+            const textMatch = !filter || row.innerText.toLowerCase().includes(filter);
+            const rowStatus = (row.dataset.status || '').toUpperCase();
+            let statusMatch = true;
+            if (prodStatusFilter === 'PENDING') {
+                statusMatch = rowStatus !== 'CONSOLIDATED' && rowStatus !== 'REJECTED';
+            } else if (prodStatusFilter !== 'ALL') {
+                statusMatch = rowStatus === prodStatusFilter;
+            }
+            const rDate = row.dataset.rollingDate || row.dataset.leafDate || '';
+            const fromMatch = !fromDate || (rDate && rDate >= fromDate);
+            const toMatch = !toDate || (rDate && rDate <= toDate);
+            return textMatch && statusMatch && fromMatch && toMatch;
+        });
+
+        const totalMatched = matched.length;
+        const totalPages = pageSize === Infinity ? 1 : Math.max(1, Math.ceil(totalMatched / pageSize));
+        if (prodCurrentPage > totalPages) prodCurrentPage = totalPages;
+
+        const startIdx = pageSize === Infinity ? 0 : (prodCurrentPage - 1) * pageSize;
+        const endIdx = pageSize === Infinity ? totalMatched : startIdx + pageSize;
+
+        rows.forEach(r => { r.style.display = 'none'; r.dataset.matched = '0'; });
+        matched.forEach(r => r.dataset.matched = '1');
+        matched.slice(startIdx, endIdx).forEach(r => r.style.display = '');
+
+        const selectAllEl = document.getElementById('selectAll');
+        if (selectAllEl) selectAllEl.checked = false;
 
         let msg = document.getElementById('noResultsMsg');
-        if (!found && filter !== "") {
+        if (totalMatched === 0) {
             if (!msg) {
                 msg = document.createElement('div');
                 msg.id = 'noResultsMsg';
                 msg.className = 'text-center p-5 text-muted bg-white mt-2 rounded';
-                msg.innerHTML = `<i class="fas fa-search-minus fa-2x mb-2 d-block text-danger"></i> No results found.`;
+                msg.innerHTML = `<i class="fas fa-search-minus fa-2x mb-2 d-block text-danger"></i> No matching production batches found.`;
                 table.parentNode.appendChild(msg);
             }
-        } else if (msg) msg.remove();
-    });
+        } else if (msg) {
+            msg.remove();
+        }
 
-    clearBtn.onclick = () => { searchInput.value = ""; searchInput.dispatchEvent(new Event('keyup')); };
+        const info = document.getElementById('prodPaginationInfo');
+        const list = document.getElementById('prodPaginationList');
+        if (totalMatched === 0) {
+            info.textContent = 'Showing 0 of 0';
+            list.innerHTML = '';
+        } else {
+            info.textContent = `Showing ${startIdx + 1}–${Math.min(endIdx, totalMatched)} of ${totalMatched}`;
+            let html = `<li class="page-item ${prodCurrentPage === 1 ? 'disabled' : ''}">
+                <a class="page-link" href="#" onclick="prodGoPage(${prodCurrentPage - 1}); return false;">Prev</a></li>`;
+            for (let p = 1; p <= totalPages; p++) {
+                if (totalPages > 7 && p > 2 && p < totalPages - 1 && Math.abs(p - prodCurrentPage) > 1) {
+                    if (p === 3 || p === totalPages - 2) html += `<li class="page-item disabled"><span class="page-link">…</span></li>`;
+                    continue;
+                }
+                html += `<li class="page-item ${p === prodCurrentPage ? 'active' : ''}">
+                    <a class="page-link" href="#" onclick="prodGoPage(${p}); return false;">${p}</a></li>`;
+            }
+            html += `<li class="page-item ${prodCurrentPage === totalPages ? 'disabled' : ''}">
+                <a class="page-link" href="#" onclick="prodGoPage(${prodCurrentPage + 1}); return false;">Next</a></li>`;
+            list.innerHTML = html;
+        }
+    }
+
+    function prodGoPage(p) {
+        prodCurrentPage = p;
+        applyProductionFilters(false);
+    }
+
+    searchInput.addEventListener('keyup', () => applyProductionFilters(true));
+    clearBtn.onclick = () => { searchInput.value = ""; applyProductionFilters(true); };
+    document.addEventListener('DOMContentLoaded', () => applyProductionFilters(true));
 
     // --- 2. MODAL LOGIC (EDIT/INSERT) ---
    function openEditModal(id, date, lot, green, actual) {
@@ -456,7 +574,7 @@
         let totalActual = 0;
 
         rows.forEach(row => {
-            if (row.style.display !== "none") {
+            if (row.dataset.matched !== "0" && (row.dataset.matched === "1" || row.style.display !== "none")) {
                 const isRejected = row.classList.contains('table-danger');
                 const leafVal = parseFloat(row.cells[4]?.innerText) || 0.0;
                 const actualVal = parseFloat(row.cells[5]?.innerText) || 0.0;
@@ -491,8 +609,36 @@
         totalRow.font = { bold: true };
 
         const buffer = await workbook.xlsx.writeBuffer();
+        const fileName = `Production_Report_${new Date().toISOString().slice(0,10)}.xlsx`;
+
+        if (window.showSaveFilePicker) {
+            try {
+                const handle = await window.showSaveFilePicker({
+                    suggestedName: fileName,
+                    types: [{
+                        description: 'Excel Workbook',
+                        accept: { 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'] }
+                    }]
+                });
+                const writable = await handle.createWritable();
+                await writable.write(buffer);
+                await writable.close();
+                return;
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                // Fall through to blob download if picker is blocked/unavailable
+            }
+        }
+
         const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-        saveAs(blob, `Production_Report_${new Date().toISOString().slice(0,10)}.xlsx`);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
 
     function consolidateBatches() {

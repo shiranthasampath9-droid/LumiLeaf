@@ -301,6 +301,7 @@
                 <td class="text-center text-nowrap">
                     <button type="button" class="btn btn-sm btn-outline-success me-1"
                             th:data-batch="${record.batchId}"
+                            th:data-date="${record.rollingDate}"
                             th:data-officer="${record.rollingOfficer}"
                             th:data-weightin="${record.weightIn}"
                             th:data-d1="${record.dhool1}" th:data-d2="${record.dhool2}"
@@ -327,11 +328,17 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body">
             <input type="hidden" name="originalBatchId" id="r_orig_batch">
-            <div class="mb-2">
-                <label class="form-label">Batch ID</label>
-                <input class="form-control" name="newBatchId" id="r_batch" required>
-                <small class="text-muted">Updating Batch ID syncs linked Weighing, Withering, and Drying records.</small>
+            <div class="row g-2 mb-2">
+                <div class="col-6">
+                    <label class="form-label">Batch ID</label>
+                    <input class="form-control" name="newBatchId" id="r_batch" required>
+                </div>
+                <div class="col-6">
+                    <label class="form-label">Rolling Date</label>
+                    <input type="date" class="form-control" name="rollingDate" id="r_date" required>
+                </div>
             </div>
+            <small class="text-muted d-block mb-2">Updating Batch ID or Rolling Date syncs linked records so the process continues.</small>
             <div class="mb-2"><label class="form-label">Officer</label><input class="form-control" name="officerName" id="r_officer" required></div>
             <div class="mb-2"><label class="form-label">Weight In (kg) <small class="text-muted">from withering, locked</small></label>
                 <input class="form-control" id="r_in" readonly></div>
@@ -366,6 +373,7 @@
         const d = b.dataset;
         document.getElementById('r_orig_batch').value = d.batch || '';
         document.getElementById('r_batch').value = d.batch || '';
+        document.getElementById('r_date').value = d.date || '';
         document.getElementById('r_officer').value = d.officer || '';
         document.getElementById('r_in').value = d.weightin || '';
         document.getElementById('r_d1').value = d.d1 || '';

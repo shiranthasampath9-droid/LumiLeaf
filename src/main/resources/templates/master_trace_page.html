@@ -233,16 +233,24 @@
     }
 
     .qr-box img {
-        width: 2.75in !important;
-        height: 2.75in !important;
+        width: 2.55in !important;
+        height: 2.55in !important;
         object-fit: contain !important;
         display: block !important;
     }
 
     .qr-box .mt-1 {
-        margin-top: 0 !important;
-        font-size: 13px !important;
-        line-height: 1.2 !important;
+        margin-top: 2px !important;
+        font-size: 11px !important;
+        line-height: 1.25 !important;
+    }
+    .print-factory-title {
+        display: block !important;
+        font-weight: 900 !important;
+        font-size: 14px !important;
+        letter-spacing: 0.6px;
+        color: #000 !important;
+        margin-bottom: 2px;
     }
 }
 
@@ -273,11 +281,13 @@
 
         <div class="text-end" th:if="${showQr}">
             <div class="qr-box text-center">
+                <div class="print-factory-title" style="display:none;">LUMBINI TEA VALLEY CEYLON</div>
                 <div class="print-only-badge">
                     <i class="fas fa-check-circle"></i> QA APPROVED
                 </div>
                 <img id="qrCodeImage" th:src="'data:image/png;base64,' + ${qrCode}" alt="QR Code">
-                <div class="mt-1 small fw-bold" style="color: var(--primary-green); font-size: 10px;">SCAN FOR TRACEABILITY</div>
+                <div class="mt-1 fw-bold" style="color: #000; font-size: 11px; letter-spacing: 0.4px;">FROM LEAF TO CUP — SCAN THE STORY</div>
+                <div class="small fw-bold" style="color: var(--primary-green); font-size: 9px;">SCAN FOR TRACEABILITY</div>
             </div>
         </div>
     </div>

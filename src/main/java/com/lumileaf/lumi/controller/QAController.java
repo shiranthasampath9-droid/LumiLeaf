@@ -1632,6 +1632,7 @@ public class QAController {
     public String updateRolling(@RequestParam(required = false) String originalBatchId,
                                 @RequestParam(required = false) String newBatchId,
                                 @RequestParam(required = false) String batchId,
+                                @RequestParam(required = false) String rollingDate,
                                 @RequestParam String officerName,
                                 @RequestParam(required = false) Double dhool1, @RequestParam(required = false) Double dhool2,
                                 @RequestParam(required = false) Double dhool3, @RequestParam(required = false) Double bigBulk,
@@ -1696,8 +1697,19 @@ public class QAController {
                 || Math.abs(newRain - oldRain) > 0.005
                 || !newWeather.equals(oldWeather);
 
-        if (isLocked(pb) && (!batchChanged || nonBatchChanged)) {
-            ra.addFlashAttribute("error", "Batch " + oldId + " is approved or already used in blending, so rolling weights/details can't be edited (only Batch ID can be corrected).");
+        LocalDate parsedRollingDate = null;
+        if (rollingDate != null && !rollingDate.isBlank()) {
+            try {
+                parsedRollingDate = LocalDate.parse(rollingDate.trim());
+            } catch (Exception e) {
+                ra.addFlashAttribute("error", "Invalid rolling date format.");
+                return "redirect:/qa-rolling-records";
+            }
+        }
+        boolean dateChanged = parsedRollingDate != null && !parsedRollingDate.equals(rp.getRollingDate());
+
+        if (isLocked(pb) && (!batchChanged && !dateChanged || nonBatchChanged)) {
+            ra.addFlashAttribute("error", "Batch " + oldId + " is approved or already used in blending, so rolling weights/details can't be edited (only Batch ID and Rolling Date can be corrected).");
             return "redirect:/qa-rolling-records";
         }
 
@@ -1732,6 +1744,15 @@ public class QAController {
             }
         }
 
+        if (dateChanged) {
+            rp.setRollingDate(parsedRollingDate);
+            rollingRepo.save(rp);
+            if (pb != null) {
+                pb.setRollingDate(parsedRollingDate);
+                productionRepo.save(pb);
+            }
+        }
+
         if (batchChanged) {
             syncBatchIdAcrossChain(oldId, targetId);
         }
@@ -1740,6 +1761,7 @@ public class QAController {
         ev.setEventType("ROLLING_CORRECTION");
         ev.setMessage(username + " edited rolling record for batch " + targetId
                 + (batchChanged ? " (Batch ID: '" + oldId + "' -> '" + targetId + "')" : "")
+                + (dateChanged ? " (Date: " + parsedRollingDate + ")" : "")
                 + (!isLocked(pb) && outputChanged ? ": output " + round(oldOut) + "kg -> " + round(total) + "kg" : ""));
         notificationRepo.save(ev);
         ra.addFlashAttribute("successMessage", "Rolling record updated.");
@@ -1766,6 +1788,7 @@ public class QAController {
         Map<String, Object> v = new HashMap<>();
         v.put("productionId", pb.getProductionId() != null ? pb.getProductionId() : "");
         v.put("lotNumber", pb.getLotNumber() != null ? pb.getLotNumber() : "");
+        v.put("dryingDate", pb.getDryingDate() != null ? pb.getDryingDate().toString() : "");
         v.put("status", pb.getStatus() != null ? pb.getStatus() : "");
         v.put("lotLocked", "CONSOLIDATED".equals(pb.getStatus()) || pb.getStockProductionId() != null || isUsedInBlending(pb));
         if (rp != null) {
@@ -1893,6 +1916,7 @@ public class QAController {
     public String updateDrying(@RequestParam Long id,
                                @RequestParam(required = false) String productionId,
                                @RequestParam(required = false) String lotNumber,
+                               @RequestParam(required = false) String dryingDate,
                                @RequestParam Double inletTemp, @RequestParam Double outletTemp,
                                @RequestParam Double m1, @RequestParam Double m2,
                                @RequestParam Double m3, @RequestParam Double mbb,
@@ -1919,9 +1943,12 @@ public class QAController {
             ra.addFlashAttribute("error", "Moisture values must be between 0 and 100.");
             return "redirect:/qa-drying-records";
         }
-        boolean editableStatus = "DRYING".equals(pb.getStatus()) || "APPROVED".equals(pb.getStatus());
+        boolean editableStatus = "PENDING".equals(pb.getStatus())
+                || "DRYING".equals(pb.getStatus())
+                || "APPROVED".equals(pb.getStatus())
+                || "CONSOLIDATED".equals(pb.getStatus());
         if (!editableStatus || isUsedInBlending(pb)) {
-            ra.addFlashAttribute("error", "Only batches awaiting approval, or approved but not yet used in blending, can be edited.");
+            ra.addFlashAttribute("error", "Rejected or already-blended batches cannot be edited.");
             return "redirect:/qa-drying-records";
         }
         double rolled = nz(rp.getDhool1()) + nz(rp.getDhool2()) + nz(rp.getDhool3()) + nz(rp.getBigBulk());
@@ -1956,10 +1983,36 @@ public class QAController {
         pb.setMoistureContent(rp.getMoistureContent());
         pb.setMoistureD1(rp.getMoistureD1()); pb.setMoistureD2(rp.getMoistureD2());
         pb.setMoistureD3(rp.getMoistureD3()); pb.setMoistureBB(rp.getMoistureBB());
+        double oldActual = nz(pb.getActualMadeTea());
+        double newActual = round(dryTotal);
+
         pb.setDryDhool1(rp.getDryD1()); pb.setDryDhool2(rp.getDryD2());
         pb.setDryDhool3(rp.getDryD3()); pb.setDryBigBulk(rp.getDryBigBulk());
         pb.setDryingLoss(rp.getDryLoss());
+        pb.setActualMadeTea(newActual);
+        if (dryingDate != null && !dryingDate.isBlank()) {
+            try {
+                pb.setDryingDate(LocalDate.parse(dryingDate.trim()));
+            } catch (Exception ignored) {}
+        } else if (pb.getDryingDate() == null) {
+            pb.setDryingDate(LocalDate.now());
+        }
+        if ("PENDING".equals(pb.getStatus()) && dryTotal > 0) {
+            pb.setStatus("DRYING");
+        }
         productionRepo.save(pb);
+
+        if ("CONSOLIDATED".equals(pb.getStatus()) && pb.getStockProductionId() != null
+                && Math.abs(newActual - oldActual) > 0.005) {
+            stockProductionRepo.findById(pb.getStockProductionId()).ifPresent(sp -> {
+                double delta = newActual - oldActual;
+                sp.setTotal(Math.max(0.0, round(nz(sp.getTotal()) + delta)));
+                if (sp.getNotTestedQty() != null && sp.getNotTestedQty() > 0) {
+                    sp.setNotTestedQty(Math.max(0.0, round(sp.getNotTestedQty() + delta)));
+                }
+                stockProductionRepo.save(sp);
+            });
+        }
         NotificationEvent ev = new NotificationEvent();
         ev.setEventType("DRYING_CORRECTION");
         ev.setMessage(username + " edited drying record for batch " + pb.getProductionId()
