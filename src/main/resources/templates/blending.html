@@ -89,21 +89,57 @@
         <h4>No blending records found.</h4>
     </div>
 
-    <div id="blendCardContainer">
-        <div th:each="entry : ${groupedBlends}" class="card blend-card shadow-sm border-0 mb-4" style="border-radius: 15px; overflow: hidden;"
-             th:attr="data-mfg-date=${entry.value[0].manufactureDate != null ? #temporals.format(entry.value[0].manufactureDate, 'yyyy-MM-dd') : ''}, data-exp-date=${entry.value[0].expireDate != null ? #temporals.format(entry.value[0].expireDate, 'yyyy-MM-dd') : ''}">
-            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3 border-bottom">
-                <div>
-                    <h5 class="mb-0 fw-bold text-primary invoice-number">
-                        <i class="fas fa-file-invoice me-2"></i><span th:text="${entry.key}">INV-NUM</span>
-                    </h5>
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div class="btn-group btn-group-sm" role="group" id="blendStatusTabs">
+            <button type="button" class="btn btn-success active" data-status="ALL" onclick="setBlendStatusFilter('ALL', this)">All</button>
+            <button type="button" class="btn btn-outline-success" data-status="PENDING" onclick="setBlendStatusFilter('PENDING', this)">Pending</button>
+            <button type="button" class="btn btn-outline-success" data-status="APPROVED" onclick="setBlendStatusFilter('APPROVED', this)">Approved</button>
+            <button type="button" class="btn btn-outline-success" data-status="DISPATCHED" onclick="setBlendStatusFilter('DISPATCHED', this)">Dispatched</button>
+        </div>
 
-                    <div class="text-muted small mt-1 buyer-info">
-                        <strong>Buyer:</strong> <span>[[${entry.value[0].buyerInfo}]]</span> |
-                        <strong>Blending Number:</strong> <span class="prod-name">[[${entry.value[0].productName ?: 'N/A'}]]</span> |
-                        <strong>Finished Good Number:</strong> <span>[[${entry.value[0].finishedGoodNumber ?: 'N/A'}]]</span>
-                        <span th:if="${entry.value[0].manufactureDate != null}"> | <strong>Mfg:</strong> [[${#temporals.format(entry.value[0].manufactureDate, 'dd MMM yyyy')}]]</span>
-                        <span th:if="${entry.value[0].expireDate != null}"> | <strong>Exp:</strong> [[${#temporals.format(entry.value[0].expireDate, 'dd MMM yyyy')}]]</span>
+        <div class="d-flex flex-wrap align-items-center gap-2">
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="toggleAllBlendCards(true)">
+                <i class="fas fa-angles-down me-1"></i>Expand All
+            </button>
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill" onclick="toggleAllBlendCards(false)">
+                <i class="fas fa-angles-up me-1"></i>Collapse All
+            </button>
+            <select id="blendPageSize" class="form-select form-select-sm" style="width: 115px;" onchange="applyBlendFilters(true)">
+                <option value="10" selected>10 / page</option>
+                <option value="25">25 / page</option>
+                <option value="50">50 / page</option>
+                <option value="ALL">Show All</option>
+            </select>
+        </div>
+    </div>
+
+    <div id="blendCardContainer">
+        <div th:each="entry, iter : ${groupedBlends}" class="card blend-card shadow-sm border-0 mb-3" style="border-radius: 15px; overflow: hidden;"
+             th:attr="data-mfg-date=${entry.value[0].manufactureDate != null ? #temporals.format(entry.value[0].manufactureDate, 'yyyy-MM-dd') : ''},
+                      data-exp-date=${entry.value[0].expireDate != null ? #temporals.format(entry.value[0].expireDate, 'yyyy-MM-dd') : ''},
+                      data-statuses=${#strings.listJoin(entry.value.![status != null ? status : 'PENDING'], ',')}">
+            <div class="card-header bg-white d-flex justify-content-between align-items-center py-3 border-bottom">
+                <div class="d-flex align-items-start gap-2" style="cursor: pointer;"
+                     data-bs-toggle="collapse"
+                     th:attr="data-bs-target='#blend-body-' + ${iter.index}">
+                    <button type="button" class="btn btn-sm btn-light border rounded-circle mt-1" style="width: 28px; height: 28px; padding: 0;">
+                        <i class="fas fa-chevron-down small"></i>
+                    </button>
+                    <div>
+                        <h5 class="mb-0 fw-bold text-primary invoice-number d-inline-flex align-items-center gap-2">
+                            <span><i class="fas fa-file-invoice me-2"></i><span th:text="${entry.key}">INV-NUM</span></span>
+                            <span class="badge bg-light text-dark border fw-normal" style="font-size: 0.75rem;"
+                                  th:with="totalQty=${#aggregates.sum(entry.value.![quantity != null ? quantity : 0])}"
+                                  th:text="${#lists.size(entry.value)} + ' grade(s) · ' + ${#numbers.formatDecimal(totalQty, 1, 1)} + ' kg'">1 grade · 0.0 kg</span>
+                        </h5>
+
+                        <div class="text-muted small mt-1 buyer-info">
+                            <strong>Buyer:</strong> <span>[[${entry.value[0].buyerInfo}]]</span> |
+                            <strong>Blending Number:</strong> <span class="prod-name">[[${entry.value[0].productName ?: 'N/A'}]]</span> |
+                            <strong>Finished Good Number:</strong> <span>[[${entry.value[0].finishedGoodNumber ?: 'N/A'}]]</span>
+                            <span th:if="${entry.value[0].manufactureDate != null}"> | <strong>Mfg:</strong> [[${#temporals.format(entry.value[0].manufactureDate, 'dd MMM yyyy')}]]</span>
+                            <span th:if="${entry.value[0].expireDate != null}"> | <strong>Exp:</strong> [[${#temporals.format(entry.value[0].expireDate, 'dd MMM yyyy')}]]</span>
+                        </div>
                     </div>
                 </div>
 
@@ -121,6 +157,7 @@
                     </a>
                 </div>
             </div>
+            <div class="collapse" th:classappend="${iter.index < 3} ? 'show' : ''" th:id="'blend-body-' + ${iter.index}">
             <div class="table-responsive">
                 <table class="table table-hover align-middle mb-0">
                     <thead class="table-light" style="font-size: 13px;">
@@ -175,7 +212,13 @@
                     </tbody>
                 </table>
             </div>
+            </div>
         </div>
+    </div>
+
+    <div class="d-flex flex-wrap justify-content-between align-items-center px-3 py-2 bg-white rounded shadow-sm mb-4" id="blendPaginationBar">
+        <div class="small text-muted" id="blendPaginationInfo">Showing 0 of 0</div>
+        <nav><ul class="pagination pagination-sm mb-0" id="blendPaginationList"></ul></nav>
     </div>
 </div>
 
@@ -811,30 +854,101 @@ if (shouldOpenModal && blendModalEl) {
         const clearBtn = document.getElementById('clearBlendSearch');
         const container = document.getElementById('blendCardContainer');
 
-        if (searchInput && container) {
-            searchInput.addEventListener('keyup', function() {
-                const filter = this.value.toLowerCase();
-                const cards = container.getElementsByClassName('blend-card');
-                let found = false;
-                clearBtn.style.display = filter === "" ? "none" : "block";
+        window.blendStatusFilter = 'ALL';
+        window.blendCurrentPage = 1;
 
-                for (let card of cards) {
-                    const invoice = card.querySelector('.invoice-number').innerText.toLowerCase();
-                    const buyer = card.querySelector('.buyer-info').innerText.toLowerCase();
-                    if (invoice.includes(filter) || buyer.includes(filter)) {
-                        card.style.display = "";
-                        found = true;
-                    } else {
-                        card.style.display = "none";
-                    }
-                }
+        window.setBlendStatusFilter = function(status, btn) {
+            window.blendStatusFilter = status;
+            document.querySelectorAll('#blendStatusTabs button').forEach(b => {
+                b.classList.remove('btn-success', 'active');
+                b.classList.add('btn-outline-success');
+            });
+            btn.classList.remove('btn-outline-success');
+            btn.classList.add('btn-success', 'active');
+            applyBlendFilters(true);
+        };
+
+        window.toggleAllBlendCards = function(expand) {
+            if (!container) return;
+            const visibleCards = Array.from(container.getElementsByClassName('blend-card'))
+                .filter(c => c.style.display !== 'none');
+            visibleCards.forEach(c => {
+                const col = c.querySelector('.collapse');
+                if (!col) return;
+                const inst = bootstrap.Collapse.getOrCreateInstance(col, { toggle: false });
+                if (expand) inst.show(); else inst.hide();
+            });
+        };
+
+        window.applyBlendFilters = function(resetPage = false) {
+            if (!container) return;
+            if (resetPage) window.blendCurrentPage = 1;
+            const filter = searchInput ? searchInput.value.toLowerCase().trim() : '';
+            const pageSizeEl = document.getElementById('blendPageSize');
+            const pageSizeVal = pageSizeEl ? pageSizeEl.value : '10';
+            const pageSize = pageSizeVal === 'ALL' ? Infinity : parseInt(pageSizeVal, 10);
+
+            if (clearBtn) clearBtn.style.display = filter === "" ? "none" : "block";
+
+            const cards = Array.from(container.getElementsByClassName('blend-card'));
+            const matched = cards.filter(card => {
+                const invoice = card.querySelector('.invoice-number').innerText.toLowerCase();
+                const buyer = card.querySelector('.buyer-info').innerText.toLowerCase();
+                const textMatch = !filter || invoice.includes(filter) || buyer.includes(filter);
+                const statuses = (card.dataset.statuses || '').toUpperCase().split(',');
+                const statusMatch = window.blendStatusFilter === 'ALL'
+                    || statuses.some(s => s.includes(window.blendStatusFilter));
+                return textMatch && statusMatch;
             });
 
+            const totalMatched = matched.length;
+            const totalPages = pageSize === Infinity ? 1 : Math.max(1, Math.ceil(totalMatched / pageSize));
+            if (window.blendCurrentPage > totalPages) window.blendCurrentPage = totalPages;
+
+            const startIdx = pageSize === Infinity ? 0 : (window.blendCurrentPage - 1) * pageSize;
+            const endIdx = pageSize === Infinity ? totalMatched : startIdx + pageSize;
+
+            cards.forEach(c => c.style.display = 'none');
+            matched.slice(startIdx, endIdx).forEach(c => c.style.display = '');
+
+            const info = document.getElementById('blendPaginationInfo');
+            const list = document.getElementById('blendPaginationList');
+            if (info && list) {
+                if (totalMatched === 0) {
+                    info.textContent = 'Showing 0 of 0 invoices';
+                    list.innerHTML = '';
+                } else {
+                    info.textContent = `Showing ${startIdx + 1}–${Math.min(endIdx, totalMatched)} of ${totalMatched} invoices`;
+                    let html = `<li class="page-item ${window.blendCurrentPage === 1 ? 'disabled' : ''}">
+                        <a class="page-link" href="#" onclick="blendGoPage(${window.blendCurrentPage - 1}); return false;">Prev</a></li>`;
+                    for (let p = 1; p <= totalPages; p++) {
+                        if (totalPages > 7 && p > 2 && p < totalPages - 1 && Math.abs(p - window.blendCurrentPage) > 1) {
+                            if (p === 3 || p === totalPages - 2) html += `<li class="page-item disabled"><span class="page-link">…</span></li>`;
+                            continue;
+                        }
+                        html += `<li class="page-item ${p === window.blendCurrentPage ? 'active' : ''}">
+                            <a class="page-link" href="#" onclick="blendGoPage(${p}); return false;">${p}</a></li>`;
+                    }
+                    html += `<li class="page-item ${window.blendCurrentPage === totalPages ? 'disabled' : ''}">
+                        <a class="page-link" href="#" onclick="blendGoPage(${window.blendCurrentPage + 1}); return false;">Next</a></li>`;
+                    list.innerHTML = html;
+                }
+            }
+        };
+
+        window.blendGoPage = function(p) {
+            window.blendCurrentPage = p;
+            applyBlendFilters(false);
+        };
+
+        if (searchInput && container) {
+            searchInput.addEventListener('keyup', () => applyBlendFilters(true));
             clearBtn.onclick = () => {
                 searchInput.value = "";
-                searchInput.dispatchEvent(new Event('keyup'));
+                applyBlendFilters(true);
             };
         }
+        applyBlendFilters(true);
     });
 </script>
 

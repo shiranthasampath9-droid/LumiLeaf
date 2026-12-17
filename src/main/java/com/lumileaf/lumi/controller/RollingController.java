@@ -390,6 +390,7 @@ public class RollingController {
                 pb.setDryDhool3(record.getDryD3());
                 pb.setDryBigBulk(record.getDryBigBulk());
                 pb.setDryingLoss(record.getDryLoss());
+                pb.setActualMadeTea(drySum);
                 pb.setStatus("DRYING");
                 productionRepo.save(pb);
             }
