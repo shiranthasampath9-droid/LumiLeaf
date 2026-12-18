@@ -10,6 +10,7 @@ import com.lumileaf.lumi.repository.ProductionBatchRepository;
 import com.lumileaf.lumi.repository.StockProductionRepository;
 import com.lumileaf.qrcode.QRGenerator;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Controller;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.ui.Model;
@@ -551,17 +552,33 @@ public class BlendingController {
         return "blending";
     }
     @PostMapping("/blending/buyers/add")
-    public String addBuyer(@RequestParam String name, HttpSession session, RedirectAttributes ra) {
+    public String addBuyer(@RequestParam(required = false) String name, HttpSession session, RedirectAttributes ra) {
         String username = (String) session.getAttribute("username");
         Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
         if (admin == null || !permissionService.hasPermission(admin, "QA_MAKE_BLENDING")) {
             ra.addFlashAttribute("error", "You don't have permission to manage buyers.");
             return "redirect:/blending";
         }
-        if (name != null && !name.trim().isEmpty()) {
+        String trimmedName = name != null ? name.trim() : "";
+        if (trimmedName.isEmpty()) {
+            ra.addFlashAttribute("error", "Buyer name cannot be empty.");
+            return "redirect:/blending";
+        }
+        if (trimmedName.length() > 255) {
+            ra.addFlashAttribute("error", "Buyer name cannot exceed 255 characters.");
+            return "redirect:/blending";
+        }
+        if (buyerRepo.existsByNameIgnoreCase(trimmedName)) {
+            ra.addFlashAttribute("error", "Buyer '" + trimmedName + "' already exists.");
+            return "redirect:/blending";
+        }
+        try {
             Buyer buyer = new Buyer();
-            buyer.setName(name.trim());
+            buyer.setName(trimmedName);
             buyerRepo.save(buyer);
+            ra.addFlashAttribute("success", "Buyer '" + trimmedName + "' added successfully.");
+        } catch (DataIntegrityViolationException e) {
+            ra.addFlashAttribute("error", "Buyer '" + trimmedName + "' already exists or could not be saved.");
         }
         return "redirect:/blending";
     }

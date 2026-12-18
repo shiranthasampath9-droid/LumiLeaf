@@ -684,10 +684,10 @@
                     Dhool &amp; Bulk Output
                 </label>
                 <div class="input-grid">
-                    <input id="r_d1" name="dhool1"  placeholder="Dhool 1"  type="number" step="0.01" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
-                    <input id="r_d2" name="dhool2"  placeholder="Dhool 2"  type="number" step="0.01" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
-                    <input id="r_d3" name="dhool3"  placeholder="Dhool 3"  type="number" step="0.01" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
-                    <input id="r_bb" name="bigBulk" placeholder="Big Bulk" type="number" step="0.01" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
+                    <input id="r_d1" name="dhool1"  placeholder="Dhool 1"  type="number" step="any" inputmode="decimal" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
+                    <input id="r_d2" name="dhool2"  placeholder="Dhool 2"  type="number" step="any" inputmode="decimal" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
+                    <input id="r_d3" name="dhool3"  placeholder="Dhool 3"  type="number" step="any" inputmode="decimal" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
+                    <input id="r_bb" name="bigBulk" placeholder="Big Bulk" type="number" step="any" inputmode="decimal" min="0" oninput="calcRolling()" readonly style="background-color: #f5f5f5; pointer-events: none;">
                 </div>
 
                 <div class="loss-row">
@@ -701,7 +701,7 @@
                     <div class="weather-grid">
                         <div class="field">
                             <label>Rainfall (mm)</label>
-                            <input type="number" step="0.1" name="rainfall" class="rainfall-input"
+                            <input type="number" step="any" inputmode="decimal" name="rainfall" class="rainfall-input"
                                    placeholder="e.g., 5.5" min="0">
                         </div>
                         <div class="field">
@@ -799,13 +799,13 @@
                 <div class="input-grid" style="margin-bottom:14px;">
                     <div>
                         <label class="input-grid-label">In Let Temp (°C)</label>
-                        <input name="inletTemp" type="number" step="0.1" min="0"
+                        <input name="inletTemp" type="number" step="any" inputmode="decimal" min="0"
                                th:value="${d.inletTemperature != null and d.inletTemperature > 0 ? d.inletTemperature : ''}"
                                placeholder="e.g., 110" required>
                     </div>
                     <div>
                         <label class="input-grid-label">Out Let Temp (°C)</label>
-                        <input name="outletTemp" type="number" step="0.1" min="0"
+                        <input name="outletTemp" type="number" step="any" inputmode="decimal" min="0"
                                th:value="${d.outletTemperature != null and d.outletTemperature > 0 ? d.outletTemperature : ''}"
                                placeholder="e.g., 85" required>
                     </div>
@@ -815,20 +815,20 @@
                     Moisture Content per Dhool (%)
                 </label>
                 <div class="input-grid" style="margin-bottom:14px;">
-                    <input name="m1" class="moisture-dry" th:value="${d.moistureD1 != null && d.moistureD1 > 0 ? d.moistureD1 : ''}" placeholder="D1 Moisture %" type="number" step="0.1" min="0" max="100" required>
-                    <input name="m2" class="moisture-dry" th:value="${d.moistureD2 != null && d.moistureD2 > 0 ? d.moistureD2 : ''}" placeholder="D2 Moisture %" type="number" step="0.1" min="0" max="100" required>
-                    <input name="m3" class="moisture-dry" th:value="${d.moistureD3 != null && d.moistureD3 > 0 ? d.moistureD3 : ''}" placeholder="D3 Moisture %" type="number" step="0.1" min="0" max="100" required>
-                    <input name="mbb" class="moisture-dry" th:value="${d.moistureBB != null && d.moistureBB > 0 ? d.moistureBB : ''}" placeholder="BB Moisture %" type="number" step="0.1" min="0" max="100" required>
+                    <input name="m1" class="moisture-dry" th:value="${d.moistureD1 != null && d.moistureD1 > 0 ? d.moistureD1 : ''}" placeholder="D1 Moisture %" type="number" step="any" inputmode="decimal" min="0" max="100" required>
+                    <input name="m2" class="moisture-dry" th:value="${d.moistureD2 != null && d.moistureD2 > 0 ? d.moistureD2 : ''}" placeholder="D2 Moisture %" type="number" step="any" inputmode="decimal" min="0" max="100" required>
+                    <input name="m3" class="moisture-dry" th:value="${d.moistureD3 != null && d.moistureD3 > 0 ? d.moistureD3 : ''}" placeholder="D3 Moisture %" type="number" step="any" inputmode="decimal" min="0" max="100" required>
+                    <input name="mbb" class="moisture-dry" th:value="${d.moistureBB != null && d.moistureBB > 0 ? d.moistureBB : ''}" placeholder="BB Moisture %" type="number" step="any" inputmode="decimal" min="0" max="100" required>
                 </div>
 
                 <label style="font-size:11px;font-weight:600;color:#e67e22;letter-spacing:1.2px;text-transform:uppercase;display:block;margin-bottom:8px;">
                     Dry Output (kg)
                 </label>
                 <div class="input-grid" style="margin-bottom:14px;">
-                    <input name="d1" class="dry" th:value="${d.dryD1 != null && d.dryD1 > 0 ? d.dryD1 : ''}" type="number" step="0.01" min="0" oninput="calcDry(this)" placeholder="D1" required>
-                    <input name="d2" class="dry" th:value="${d.dryD2 != null && d.dryD2 > 0 ? d.dryD2 : ''}" type="number" step="0.01" min="0" oninput="calcDry(this)" placeholder="D2" required>
-                    <input name="d3" class="dry" th:value="${d.dryD3 != null && d.dryD3 > 0 ? d.dryD3 : ''}" type="number" step="0.01" min="0" oninput="calcDry(this)" placeholder="D3" required>
-                    <input name="bb" class="dry" th:value="${d.dryBigBulk != null && d.dryBigBulk > 0 ? d.dryBigBulk : ''}" type="number" step="0.01" min="0" oninput="calcDry(this)" placeholder="BB" required>
+                    <input name="d1" class="dry" th:value="${d.dryD1 != null && d.dryD1 > 0 ? d.dryD1 : ''}" type="number" step="any" inputmode="decimal" min="0" oninput="calcDry(this)" placeholder="D1" required>
+                    <input name="d2" class="dry" th:value="${d.dryD2 != null && d.dryD2 > 0 ? d.dryD2 : ''}" type="number" step="any" inputmode="decimal" min="0" oninput="calcDry(this)" placeholder="D2" required>
+                    <input name="d3" class="dry" th:value="${d.dryD3 != null && d.dryD3 > 0 ? d.dryD3 : ''}" type="number" step="any" inputmode="decimal" min="0" oninput="calcDry(this)" placeholder="D3" required>
+                    <input name="bb" class="dry" th:value="${d.dryBigBulk != null && d.dryBigBulk > 0 ? d.dryBigBulk : ''}" type="number" step="any" inputmode="decimal" min="0" oninput="calcDry(this)" placeholder="BB" required>
                 </div>
 
                 <div class="loss-row">
