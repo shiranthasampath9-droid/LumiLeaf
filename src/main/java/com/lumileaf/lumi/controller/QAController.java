@@ -52,7 +52,8 @@ public class QAController {
     @Autowired private PermissionService permissionService;
     // Standardized global grade array for cross-endpoint key consistency
     private static final String[] ALL_GRADES = {
-            "OP1", "OPA", "BOP1", "PEKOE", "BOP", "BOPF", "EB", "FFSP", "FFEXS", "BOP1A", "DUST", "BM", "BP", "REFUSE"
+            "OP1", "OPA", "BOP1", "PEKOE", "BOP", "BOPF", "EB", "FFSP", "FFEXS", "BOP1A", "DUST", "BM", "BP", "REFUSE",
+            "GT BOPF", "GT OP", "GT OPA"
     };
     // --------------------------------------------------
     // 1. QA DASHBOARD (UPDATED TO SHOW ALL GRADES)
@@ -158,8 +159,12 @@ public class QAController {
                                              Set<String> stockLotNumbers) {
         Map<String, Double> rawByLot = new LinkedHashMap<>();
 
+        boolean isGtGrade = grade != null && grade.toUpperCase().startsWith("GT ");
+
         for (ProductionBatch batch : approvedBatches) {
             if (batch.getLotNumber() == null) continue;
+            boolean batchIsGt = BatchIdUtils.isGreenTea(batch.getLotNumber()) || BatchIdUtils.isGreenTea(batch.getProductionId());
+            if (isGtGrade != batchIsGt) continue;
             Double val = getRawProdValue(batch, grade);
             if (val != null && val > 0) {
                 rawByLot.merge(batch.getLotNumber(), val, Double::sum);
@@ -168,6 +173,8 @@ public class QAController {
 
         for (StockProduction sp : stockProductions) {
             if ("REJECTED".equals(sp.getStatus()) || sp.getLotNumber() == null) continue;
+            boolean spIsGt = BatchIdUtils.isGreenTea(sp.getLotNumber());
+            if (isGtGrade != spIsGt) continue;
             Double spValNullable = getRawStockProdValue(sp, grade);
             double originalQty = (spValNullable != null) ? spValNullable : 0.0;
 
@@ -187,9 +194,9 @@ public class QAController {
 
         double lotStockSum = 0.0;
         for (Map.Entry<String, Double> entry : rawByLot.entrySet()) {
-            double usedQty = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(entry.getKey(), grade)).orElse(0.0);
+            double usedQty = Optional.ofNullable(blendingRepo.sumUndeductedApprovedQuantityByBatchAndGrade(entry.getKey(), grade)).orElse(0.0);
             if ("REFUSE".equals(grade)) {
-                usedQty += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(entry.getKey(), "REFUSEDTEA")).orElse(0.0);
+                usedQty += Optional.ofNullable(blendingRepo.sumUndeductedApprovedQuantityByBatchAndGrade(entry.getKey(), "REFUSEDTEA")).orElse(0.0);
             }
             double remaining = entry.getValue() - usedQty;
             if (remaining > 0) {
@@ -250,6 +257,9 @@ public class QAController {
             case "BM" -> batch.getBm();
             case "BP" -> batch.getBp();
             case "REFUSE", "REFUSEDTEA" -> batch.getRefusedTea();
+            case "GT BOPF" -> batch.getBopf();
+            case "GT OP" -> batch.getOp();
+            case "GT OPA" -> batch.getOpa();
             default -> null;
         };
     }
@@ -287,6 +297,9 @@ public class QAController {
             case "BM" -> balance.getBm();
             case "BP" -> balance.getBp();
             case "REFUSE", "REFUSEDTEA" -> balance.getRefusedTea();
+            case "GT BOPF" -> balance.getGtBopf();
+            case "GT OP" -> balance.getGtOp();
+            case "GT OPA" -> balance.getGtOpa();
             default -> null;
         };
     }
@@ -308,6 +321,9 @@ public class QAController {
             case "BM"     -> tx.getBm();
             case "BP"     -> tx.getBp();
             case "REFUSE", "REFUSEDTEA" -> tx.getRefusedTea();
+            case "GT BOPF" -> tx.getGtBopf();
+            case "GT OP" -> tx.getGtOp();
+            case "GT OPA" -> tx.getGtOpa();
             default -> null;
         };
     }
@@ -329,6 +345,9 @@ public class QAController {
             case "BM"     -> sp.getBm();
             case "BP"     -> sp.getBp();
             case "REFUSE", "REFUSEDTEA" -> sp.getRefusedTea();
+            case "GT BOPF" -> sp.getBopf();
+            case "GT OP" -> sp.getOp();
+            case "GT OPA" -> sp.getOpa();
             default -> null;
         };
     }
@@ -361,9 +380,11 @@ public class QAController {
         List<GradeTransaction> transactions = txRepo.findAll();
         String normalizedGrade = "REFUSEDTEA".equalsIgnoreCase(grade) ? "REFUSE" : grade.toUpperCase();
 
+        boolean isGtGrade = normalizedGrade.startsWith("GT ");
         for (StockProduction sp : stockProductionRepo.findAll()) {
             if ("REJECTED".equals(sp.getStatus())) continue;
             if (sp.getLotNumber() == null) continue;
+            if (isGtGrade != BatchIdUtils.isGreenTea(sp.getLotNumber())) continue;
 
             Double rawVal = getRawStockProdValue(sp, normalizedGrade);
             double amount = (rawVal != null) ? rawVal : 0.0;
@@ -382,9 +403,9 @@ public class QAController {
                 }
             }
 
-            double usedByBlending = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), normalizedGrade)).orElse(0.0);
+            double usedByBlending = Optional.ofNullable(blendingRepo.sumUndeductedApprovedQuantityByBatchAndGrade(sp.getLotNumber(), normalizedGrade)).orElse(0.0);
             if ("REFUSE".equals(normalizedGrade)) {
-                usedByBlending += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sp.getLotNumber(), "REFUSEDTEA")).orElse(0.0);
+                usedByBlending += Optional.ofNullable(blendingRepo.sumUndeductedApprovedQuantityByBatchAndGrade(sp.getLotNumber(), "REFUSEDTEA")).orElse(0.0);
             }
             amount = round(amount - usedByBlending);
             if (amount > 0) {
@@ -1135,6 +1156,9 @@ public class QAController {
         e.setBm(safeParse(params.get("bm")));
         e.setBp(safeParse(params.get("bp")));
         e.setRefusedTea(safeParse(params.get("refusedTea")));
+        e.setGtBopf(safeParse(params.get("gtBopf")));
+        e.setGtOp(safeParse(params.get("gtOp")));
+        e.setGtOpa(safeParse(params.get("gtOpa")));
 
         blendBalanceRepo.save(e);
         return "redirect:/qa/blend-balance?success";
@@ -2092,6 +2116,9 @@ public class QAController {
             case "BM"     -> balance.getBm();
             case "BP"     -> balance.getBp();
             case "REFUSE", "REFUSEDTEA" -> balance.getRefusedTea();
+            case "GT BOPF" -> balance.getGtBopf();
+            case "GT OP" -> balance.getGtOp();
+            case "GT OPA" -> balance.getGtOpa();
             default -> 0.0;
         };
         return (value != null) ? value : 0.0;
@@ -2114,6 +2141,9 @@ public class QAController {
             case "BM"     -> sp.getBm();
             case "BP"     -> sp.getBp();
             case "REFUSE", "REFUSEDTEA" -> sp.getRefusedTea();
+            case "GT BOPF" -> sp.getBopf();
+            case "GT OP" -> sp.getOp();
+            case "GT OPA" -> sp.getOpa();
             default -> 0.0;
         };
         return (value != null) ? value : 0.0;

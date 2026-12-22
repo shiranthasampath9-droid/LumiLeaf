@@ -38,6 +38,9 @@ public class BlendBalance {
     private Double bm = 0.0;
     private Double bp = 0.0;
     private Double refusedTea = 0.0;
+    private Double gtBopf = 0.0;
+    private Double gtOp = 0.0;
+    private Double gtOpa = 0.0;
 
     // --- STANDARD GETTERS AND SETTERS ---
 
@@ -91,4 +94,13 @@ public class BlendBalance {
 
     public Double getRefusedTea() { return refusedTea; }
     public void setRefusedTea(Double refusedTea) { this.refusedTea = refusedTea; }
+
+    public Double getGtBopf() { return gtBopf; }
+    public void setGtBopf(Double gtBopf) { this.gtBopf = gtBopf; }
+
+    public Double getGtOp() { return gtOp; }
+    public void setGtOp(Double gtOp) { this.gtOp = gtOp; }
+
+    public Double getGtOpa() { return gtOpa; }
+    public void setGtOpa(Double gtOpa) { this.gtOpa = gtOpa; }
 }

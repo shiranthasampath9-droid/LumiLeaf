@@ -52,7 +52,8 @@ public class WitheringController {
                 .collect(Collectors.toSet());
 
         List<WaitingPoint> finalizedRecords = waitingRepo.findAll().stream()
-                .filter(r -> r.getBatchId() != null && !r.getBatchId().trim().isEmpty())
+                .filter(r -> "FINALIZED".equals(r.getStatus())
+                        && r.getBatchId() != null && !r.getBatchId().trim().isEmpty())
                 .collect(Collectors.toList());
 
         // ── FIX 1: Group by FULL batch ID (e.g. "113 ( ESTATE )", "113 ( LOTFA )")
@@ -358,7 +359,8 @@ public class WitheringController {
         String trimmedTarget = fullBatchId.trim();
 
         return waitingRepo.findAll().stream()
-                .filter(r -> r.getBatchId() != null
+                .filter(r -> "FINALIZED".equals(r.getStatus())
+                        && r.getBatchId() != null
                         && r.getBatchId().trim().equals(trimmedTarget))
                 .mapToDouble(r -> r.getWeight() != null ? r.getWeight() : 0.0)
                 .sum();

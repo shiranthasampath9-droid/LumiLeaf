@@ -19,7 +19,7 @@ public class GradeTransaction {
     private String sourceLotNumber;   // NEW
 
     // Resulting Target Grades
-    private Double op1=0.0, opa=0.0, bop1=0.0, pekoe=0.0, bop=0.0, bopf=0.0, eb=0.0, ffsp=0.0, ffexs=0.0, bop1A=0.0, dust=0.0, bm=0.0, bp=0.0, refusedTea=0.0;
+    private Double op1=0.0, opa=0.0, bop1=0.0, pekoe=0.0, bop=0.0, bopf=0.0, eb=0.0, ffsp=0.0, ffexs=0.0, bop1A=0.0, dust=0.0, bm=0.0, bp=0.0, refusedTea=0.0, gtBopf=0.0, gtOp=0.0, gtOpa=0.0;
 
     // --- GETTERS & SETTERS ---
     public Long getId() { return id; }
@@ -51,4 +51,7 @@ public class GradeTransaction {
     public Double getBm() { return bm; } public void setBm(Double bm) { this.bm = bm; }
     public Double getBp() { return bp; } public void setBp(Double bp) { this.bp = bp; }
     public Double getRefusedTea() { return refusedTea; } public void setRefusedTea(Double refusedTea) { this.refusedTea = refusedTea; }
+    public Double getGtBopf() { return gtBopf; } public void setGtBopf(Double gtBopf) { this.gtBopf = gtBopf; }
+    public Double getGtOp() { return gtOp; } public void setGtOp(Double gtOp) { this.gtOp = gtOp; }
+    public Double getGtOpa() { return gtOpa; } public void setGtOpa(Double gtOpa) { this.gtOpa = gtOpa; }
 }

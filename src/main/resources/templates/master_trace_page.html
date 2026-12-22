@@ -53,11 +53,15 @@
         }
 
         .label-logo {
-            width: 140px;
+            width: 120px;
             height: auto;
             object-fit: contain;
             margin-bottom: 0;
             flex-shrink: 0;
+            background: rgba(255, 255, 255, 0.96);
+            padding: 8px 10px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
         }
 
         .company-title {
@@ -205,36 +209,58 @@
         align-items: center !important;
     }
 
-    /* QR box sized for a 4in x 4in label */
+    /* QR box sized for a 4in x 4in label with even margins on all 4 sides */
+    .invoice-header > .text-end {
+        width: 100% !important;
+        display: flex !important;
+        justify-content: center !important;
+        align-items: center !important;
+        margin: 0 !important;
+        padding: 0 !important;
+    }
     .qr-box {
         border: 2px solid #000 !important;
         border-radius: 10px !important;
-        padding: 0.16in !important;
+        padding: 0.14in !important;
+        margin: 0 auto !important;
         background: white !important;
-        width: 3.76in !important;
-        height: 3.76in !important;
+        width: 3.6in !important;
+        height: 3.6in !important;
         box-sizing: border-box !important;
         display: flex !important;
         flex-direction: column !important;
         align-items: center !important;
         justify-content: center !important;
-        gap: 8px !important;
+        gap: 6px !important;
         break-inside: avoid;
         page-break-inside: avoid;
     }
 
     .print-only-badge {
         display: block !important;
-        font-weight: 800;
+        font-weight: 900 !important;
         font-size: 16px !important;
         line-height: 1.2 !important;
         color: #198754;
         margin: 0 !important;
     }
 
+    .qr-invoice-number {
+        display: block !important;
+        font-weight: 900 !important;
+        font-size: 12px !important;
+        line-height: 1.2 !important;
+        color: #000 !important;
+    }
+
+    .qr-scan-text {
+        font-weight: 900 !important;
+        font-size: 10px !important;
+    }
+
     .qr-box img {
-        width: 2.55in !important;
-        height: 2.55in !important;
+        width: 2.2in !important;
+        height: 2.2in !important;
         object-fit: contain !important;
         display: block !important;
     }
@@ -256,6 +282,53 @@
 
         /* small helpers */
         .small-muted { color: var(--muted); font-size: 0.86rem; }
+
+        /* Mobile responsiveness (screen only so 4x4 print layout is unaffected) */
+        @media screen and (max-width: 768px) {
+            .note-frame {
+                margin: 0.75rem;
+                padding: 14px;
+                border-radius: 12px;
+            }
+            .invoice-header {
+                flex-direction: column;
+                text-align: center;
+                padding: 1.25rem 1rem;
+                gap: 1.15rem;
+            }
+            .invoice-left {
+                flex-direction: column;
+                align-items: center;
+                text-align: center;
+                gap: 0.75rem;
+                width: 100%;
+            }
+            .label-logo {
+                width: 105px;
+                padding: 7px 9px;
+            }
+            .company-title {
+                font-size: 1.2rem;
+            }
+            .invoice-header > .text-end {
+                text-align: center !important;
+                width: 100%;
+            }
+            .qr-box {
+                max-width: 100%;
+                padding: 10px;
+            }
+            .qr-box img {
+                width: 190px;
+                height: 190px;
+                margin: 0 auto;
+            }
+            .trace-header {
+                flex-wrap: wrap;
+                gap: 0.5rem;
+                padding: 0.9rem 1rem;
+            }
+        }
     </style>
     <div th:replace="~{fragments/pwa-head :: pwaHead}"></div>
 </head>
@@ -282,12 +355,13 @@
         <div class="text-end" th:if="${showQr}">
             <div class="qr-box text-center">
                 <div class="print-factory-title" style="display:none;">LUMBINI TEA VALLEY CEYLON</div>
-                <div class="print-only-badge">
+                <div class="print-only-badge fw-bold" style="font-weight: 900;">
                     <i class="fas fa-check-circle"></i> QA APPROVED
                 </div>
+                <div class="qr-invoice-number fw-bold" style="color: #000; font-size: 11px; font-weight: 900; letter-spacing: 0.4px;" th:text="'INV: ' + ${invoiceNumber}">INV-000</div>
                 <img id="qrCodeImage" th:src="'data:image/png;base64,' + ${qrCode}" alt="QR Code">
                 <div class="mt-1 fw-bold" style="color: #000; font-size: 11px; letter-spacing: 0.4px;">FROM LEAF TO CUP — SCAN THE STORY</div>
-                <div class="small fw-bold" style="color: var(--primary-green); font-size: 9px;">SCAN FOR TRACEABILITY</div>
+                <div class="small fw-bold qr-scan-text" style="color: var(--primary-green); font-size: 10px; font-weight: 900;">SCAN FOR TRACEABILITY</div>
             </div>
         </div>
     </div>
@@ -332,14 +406,6 @@
                         <div class="small text-muted">Stock Lot</div>
                         <div class="fw-bold" style="font-size:1.05rem;">Lot: <span th:text="${node.displayLotNumber}"></span></div>
                         <div class="small text-muted">Status: <span th:text="${node.stockLot.status}"></span></div>
-                    </div>
-                    <div class="text-end">
-                        <a th:if="${node.stockLot.pdfReportPath != null and node.stockLot.pdfReportPath != ''}"
-                           th:href="@{'/api/stock/view-pdf/' + ${node.stockLot.id}}"
-                           target="_blank"
-                           class="btn btn-sm btn-outline-primary rounded-pill">
-                            <i class="fas fa-file-pdf me-1"></i> View Lab Report
-                        </a>
                     </div>
                 </div>
 

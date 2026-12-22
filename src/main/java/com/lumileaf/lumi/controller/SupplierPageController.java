@@ -42,9 +42,23 @@ public class SupplierPageController {
     private String generateSasUrl(String plainBlobUrl) {
         if (plainBlobUrl == null || plainBlobUrl.isBlank()) return plainBlobUrl;
         if (blobConnectionString == null || blobConnectionString.isBlank()) return plainBlobUrl;
+        if (!plainBlobUrl.startsWith("http://") && !plainBlobUrl.startsWith("https://")) {
+            return plainBlobUrl;
+        }
         try {
-            // Extract the blob name from the stored plain URL (last path segment)
-            String blobName = plainBlobUrl.substring(plainBlobUrl.lastIndexOf('/') + 1);
+            // Strip any existing query string (e.g. an old SAS token) and extract the blob path
+            String urlWithoutQuery = plainBlobUrl.split("\\?", 2)[0];
+            String path = java.net.URI.create(urlWithoutQuery).getRawPath();
+            String containerPrefix = "/" + blobContainerName + "/";
+            String rawBlobName;
+            int idx = path != null ? path.indexOf(containerPrefix) : -1;
+            if (idx >= 0) {
+                rawBlobName = path.substring(idx + containerPrefix.length());
+            } else {
+                rawBlobName = urlWithoutQuery.substring(urlWithoutQuery.lastIndexOf('/') + 1);
+            }
+            String blobName = java.net.URLDecoder.decode(rawBlobName, StandardCharsets.UTF_8);
+
             com.azure.storage.blob.BlobServiceClient blobServiceClient = new com.azure.storage.blob.BlobServiceClientBuilder()
                     .connectionString(blobConnectionString)
                     .buildClient();
@@ -142,7 +156,8 @@ public class SupplierPageController {
 
         try {
             String extension = contentType.equals("image/png") ? ".png" : ".jpg";
-            String fileName = "supplier_" + supplierId + "_" + (isLandPhoto ? "land_" : "photo_")
+            String safeSupplierId = supplierId != null ? supplierId.trim().replaceAll("[^a-zA-Z0-9._-]", "_") : "unknown";
+            String fileName = "supplier_" + safeSupplierId + "_" + (isLandPhoto ? "land_" : "photo_")
                     + System.currentTimeMillis() + extension;
 
             com.azure.storage.blob.BlobServiceClient blobServiceClient = new com.azure.storage.blob.BlobServiceClientBuilder()

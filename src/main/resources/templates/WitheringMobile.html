@@ -276,9 +276,13 @@
            checkboxes.forEach(function(cb) {
                var raw = cb.value;
                var token = raw.split(' (')[0].trim();
-               var parts = token.split('/');
-               if (parts.length === 3) {
-                   tokens.push({ raw: token, week: parts[0], section: parts[2].toUpperCase() });
+               var parts = token.split('/').map(function(p) { return p.trim(); });
+               if (parts.length >= 3 && parts[0] && parts[2]) {
+                   var sec = parts[2].toUpperCase();
+                   if (sec.indexOf('GT') === 0) {
+                       sec = 'GT';
+                   }
+                   tokens.push({ raw: token, week: parts[0], section: sec });
                }
            });
 

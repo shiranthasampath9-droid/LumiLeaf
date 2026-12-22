@@ -625,7 +625,7 @@
                             <input type="hidden" name="id" th:value="${record.id}"/>
 
                             <div class="rh-input-wrap">
-                                <input type="number" step="0.1" name="humidity" class="humidity-input" placeholder="RH"
+                                <input type="number" step="any" name="humidity" class="humidity-input" placeholder="RH"
                                        th:value="${record.humidity != 0.0 ? record.humidity : ''}"
                                        th:disabled="${record.status == 'APPROVED' or record.status == 'REJECTED' or record.status == 'CONSOLIDATED'}"/>
                                 <span class="rh-unit">%</span>
@@ -725,24 +725,24 @@
             <p class="small text-muted">Rolled total: <strong id="dr_rolled">—</strong> kg. Dry output can't exceed it.</p>
             <div class="row g-2 mb-3">
                 <div class="col-6"><label class="form-label">In Let Temp (°C)</label>
-                    <input type="number" step="0.1" min="0" class="form-control" name="inletTemp" id="dr_inlet" required></div>
+                    <input type="number" step="any" min="0" class="form-control" name="inletTemp" id="dr_inlet" required></div>
                 <div class="col-6"><label class="form-label">Out Let Temp (°C)</label>
-                    <input type="number" step="0.1" min="0" class="form-control" name="outletTemp" id="dr_outlet" required></div>
+                    <input type="number" step="any" min="0" class="form-control" name="outletTemp" id="dr_outlet" required></div>
             </div>
 
             <label class="form-label">Moisture per dhool (%)</label>
             <div class="row g-2 mb-3">
-                <div class="col-3"><input type="number" step="0.1" min="0" max="100" class="form-control" name="m1" id="dr_m1" placeholder="D1" required></div>
-                <div class="col-3"><input type="number" step="0.1" min="0" max="100" class="form-control" name="m2" id="dr_m2" placeholder="D2" required></div>
-                <div class="col-3"><input type="number" step="0.1" min="0" max="100" class="form-control" name="m3" id="dr_m3" placeholder="D3" required></div>
-                <div class="col-3"><input type="number" step="0.1" min="0" max="100" class="form-control" name="mbb" id="dr_mbb" placeholder="BB" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" max="100" class="form-control" name="m1" id="dr_m1" placeholder="D1" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" max="100" class="form-control" name="m2" id="dr_m2" placeholder="D2" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" max="100" class="form-control" name="m3" id="dr_m3" placeholder="D3" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" max="100" class="form-control" name="mbb" id="dr_mbb" placeholder="BB" required></div>
             </div>
             <label class="form-label">Dry output (kg)</label>
             <div class="row g-2">
-                <div class="col-3"><input type="number" step="0.01" min="0" class="form-control" name="d1" id="dr_d1" placeholder="D1" required></div>
-                <div class="col-3"><input type="number" step="0.01" min="0" class="form-control" name="d2" id="dr_d2" placeholder="D2" required></div>
-                <div class="col-3"><input type="number" step="0.01" min="0" class="form-control" name="d3" id="dr_d3" placeholder="D3" required></div>
-                <div class="col-3"><input type="number" step="0.01" min="0" class="form-control" name="bb" id="dr_bb" placeholder="BB" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" class="form-control" name="d1" id="dr_d1" placeholder="D1" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" class="form-control" name="d2" id="dr_d2" placeholder="D2" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" class="form-control" name="d3" id="dr_d3" placeholder="D3" required></div>
+                <div class="col-3"><input type="number" step="any" min="0" class="form-control" name="bb" id="dr_bb" placeholder="BB" required></div>
             </div>
         </div>
         <div class="modal-footer"><button class="btn btn-dark" type="submit">Save changes</button></div>

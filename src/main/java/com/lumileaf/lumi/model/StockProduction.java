@@ -18,6 +18,7 @@ public class StockProduction {
 
     // Tea Grades
     private Double op1 = 0.0;
+    private Double op = 0.0;
     private Double opa = 0.0;
     private Double bop1 = 0.0;
     private Double pekoe = 0.0;
@@ -115,6 +116,9 @@ public class StockProduction {
 
     public Double getOp1() { return op1; }
     public void setOp1(Double op1) { this.op1 = op1; }
+
+    public Double getOp() { return op; }
+    public void setOp(Double op) { this.op = op; }
 
     public Double getOpa() { return opa; }
     public void setOpa(Double opa) { this.opa = opa; }

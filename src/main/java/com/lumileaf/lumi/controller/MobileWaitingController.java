@@ -1,8 +1,10 @@
 package com.lumileaf.lumi.controller;
 
 import com.lumileaf.lumi.model.WaitingPoint;
+import com.lumileaf.lumi.model.WitheringPoint;
 import com.lumileaf.lumi.model.Supplier;
 import com.lumileaf.lumi.repository.WaitingPointRepository;
+import com.lumileaf.lumi.repository.WitheringPointRepository;
 import com.lumileaf.lumi.repository.SupplierRepository;
 import jakarta.servlet.http.HttpSession;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,6 +37,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 @Controller
 public class MobileWaitingController {
 
@@ -44,6 +48,8 @@ public class MobileWaitingController {
 
     @Autowired
     private WaitingPointRepository waitingRepo;
+    @Autowired
+    private WitheringPointRepository witheringRepo;
     @Autowired
     private AdminRepository adminRepo;
 
@@ -74,11 +80,98 @@ public class MobileWaitingController {
         }
         return null;
     }
+    private static final Pattern CUSTOM_GT_BATCH_PATTERN =
+            Pattern.compile("^\\d+/\\d+/GT[A-Za-z0-9/_-]*$");
+    private static final Pattern LEADING_DIGITS_PATTERN = Pattern.compile("^(\\d+)");
+    private static final Pattern LEADING_ALPHA_PATTERN = Pattern.compile("^([A-Za-z]+)");
+
+    private static String stripSectionSuffix(String raw) {
+        if (raw == null) return "";
+        return raw.replaceAll("\\s*\\([^)]*\\)\\s*$", "").trim();
+    }
+
+    private static String extractLeadingDigits(String raw) {
+        String s = stripSectionSuffix(raw);
+        Matcher m = LEADING_DIGITS_PATTERN.matcher(s);
+        return m.find() ? m.group(1) : "";
+    }
+
+    private static String extractTrailingAlphaCode(String raw) {
+        String s = stripSectionSuffix(raw);
+        if (s.isEmpty()) return "";
+        String[] parts = s.split("[/-]");
+        String last = parts[parts.length - 1].trim();
+        Matcher m = LEADING_ALPHA_PATTERN.matcher(last);
+        return m.find() ? m.group(1).toUpperCase() : "";
+    }
+
+    /**
+     * Validates that Batch ID and Lot Number match on their base number (e.g. 112 in 112/2/EST vs 112/EST)
+     * and trailing section code (e.g. EST vs EST, GT vs GT) when both are present.
+     */
+    private static String validateBatchLotMatch(String batchId, String lotNumber) {
+        String b = stripSectionSuffix(batchId);
+        String l = stripSectionSuffix(lotNumber);
+        if (b.isEmpty() || l.isEmpty()) return null;
+
+        String bNum = extractLeadingDigits(b);
+        String lNum = extractLeadingDigits(l);
+        if (!bNum.isEmpty() && !lNum.isEmpty() && !bNum.equals(lNum)) {
+            return "Batch ID base number (" + bNum + ") does not match Lot Number (" + lNum + ").";
+        }
+
+        String bCode = extractTrailingAlphaCode(b);
+        String lCode = extractTrailingAlphaCode(l);
+        if (!bCode.isEmpty() && !lCode.isEmpty() && !bCode.equals(lCode)) {
+            return "Batch ID code (" + bCode + ") does not match Lot Number code (" + lCode + ").";
+        }
+        return null;
+    }
+
+    private boolean isBatchIdAlreadyUsed(String fullBatchId) {
+        if (fullBatchId == null || fullBatchId.trim().isEmpty()) return false;
+        String trimmed = fullBatchId.trim();
+        boolean inFinalizedWaiting = waitingRepo.findByBatchId(trimmed).stream()
+                .anyMatch(w -> "FINALIZED".equals(w.getStatus()));
+        if (inFinalizedWaiting) return true;
+        return witheringRepo.findFirstByBatchId(trimmed).isPresent();
+    }
+
     private static boolean isKnownSection(String s) {
         if (s == null) return false;
         String v = s.trim().toLowerCase();
         return v.equals("amigos") || v.equals("estate") || v.equals("farmer group");
     }
+    private String resolveOfficerName(String officerSelect, String customOfficerName) {
+        if ("Other".equals(officerSelect)) {
+            return (customOfficerName != null && !customOfficerName.trim().isEmpty())
+                    ? customOfficerName.trim()
+                    : null;
+        }
+        return (officerSelect != null && !officerSelect.trim().isEmpty())
+                ? officerSelect.trim()
+                : null;
+    }
+
+    private List<Map<String, String>> buildPendingFarmerOptions(List<WaitingPoint> pendingRecords) {
+        Map<String, Map<String, String>> byId = new LinkedHashMap<>();
+        pendingRecords.stream()
+                .filter(r -> r.getSupplierId() != null && !r.getSupplierId().isBlank())
+                .sorted(Comparator.comparing(r -> r.getSupplierId().trim()))
+                .forEach(r -> {
+                    String id = r.getSupplierId().trim();
+                    byId.computeIfAbsent(id, k -> {
+                        Map<String, String> entry = new HashMap<>();
+                        entry.put("supplierId", k);
+                        entry.put("supplierName", r.getSupplierName() != null ? r.getSupplierName().trim() : "");
+                        String sec = r.getSection() != null ? r.getSection().trim() : "";
+                        entry.put("section", "Farmer Group".equalsIgnoreCase(sec) ? "LOTFA" : sec);
+                        return entry;
+                    });
+                });
+        return new ArrayList<>(byId.values());
+    }
+
     private void keepOfficer(RedirectAttributes ra, String officerSelect, String customOfficerName) {
         if (officerSelect != null && !officerSelect.isBlank()) {
             ra.addFlashAttribute("lastOfficer", officerSelect);
@@ -137,21 +230,44 @@ public class MobileWaitingController {
 
         List<WaitingPoint> allRecords = waitingRepo.findAll();
 
-        // ✅ FIX #1: Show only PENDING records (hide FINALIZED ones)
-
-        // ✅ FIX #1: Show only PENDING records (hide FINALIZED ones)
+        // ✅ FIX #1: Show only PENDING records (hide FINALIZED and LONG_WITHERING ones)
         List<WaitingPoint> pendingRecords = allRecords.stream()
                 .filter(r -> r.getStatus() == null || "PENDING".equals(r.getStatus()))
                 .collect(Collectors.toList());
 
-        model.addAttribute("records", pendingRecords);
+        List<WaitingPoint> longWitheringRecords = allRecords.stream()
+                .filter(r -> "LONG_WITHERING".equals(r.getStatus()))
+                .sorted(Comparator.comparing(WaitingPoint::getDate, Comparator.nullsLast(Comparator.reverseOrder()))
+                        .thenComparing(WaitingPoint::getId, Comparator.nullsLast(Comparator.reverseOrder())))
+                .collect(Collectors.toList());
 
-        // ✅ FIX: Daily total reflects the WHOLE day's intake (pending + already-finalized),
-        // not just what's still pending. Previously this was computed from pendingRecords only,
-        // so the total dropped to 0.00 kg the moment records were finalized. Keying off the
-        // latest date across ALL records also means it naturally resets once a later date's
-        // (e.g. tomorrow's) records start coming in.
-        Optional<LocalDate> latestDate = allRecords.stream()
+        double longWitheringTotalWeight = longWitheringRecords.stream()
+                .mapToDouble(r -> r.getWeight() != null ? r.getWeight() : 0.0)
+                .sum();
+
+        model.addAttribute("records", pendingRecords);
+        model.addAttribute("pendingFarmers", buildPendingFarmerOptions(pendingRecords));
+        model.addAttribute("longWitheringRecords", longWitheringRecords);
+        model.addAttribute("longWitheringTotalWeight", String.format("%.2f", longWitheringTotalWeight));
+
+        Set<String> usedBatchIds = new LinkedHashSet<>();
+        allRecords.stream()
+                .filter(r -> "FINALIZED".equals(r.getStatus()) && r.getBatchId() != null && !r.getBatchId().isBlank())
+                .map(r -> r.getBatchId().trim())
+                .forEach(usedBatchIds::add);
+        witheringRepo.findAll().stream()
+                .filter(w -> w.getBatchId() != null && !w.getBatchId().isBlank())
+                .map(w -> w.getBatchId().trim())
+                .forEach(usedBatchIds::add);
+        model.addAttribute("usedBatchIds", usedBatchIds);
+
+        // ✅ FIX: Daily total reflects the WHOLE day's active intake (pending + already-finalized),
+        // excluding LONG_WITHERING records until they are processed/finalized.
+        List<WaitingPoint> activeIntakeRecords = allRecords.stream()
+                .filter(r -> !"LONG_WITHERING".equals(r.getStatus()))
+                .collect(Collectors.toList());
+
+        Optional<LocalDate> latestDate = activeIntakeRecords.stream()
                 .map(WaitingPoint::getDate)
                 .filter(d -> d != null)
                 .max(Comparator.naturalOrder());
@@ -162,7 +278,7 @@ public class MobileWaitingController {
         if (latestDate.isPresent()) {
             LocalDate ld = latestDate.get();
             displayDate = ld;
-            dailyTotal = allRecords.stream()
+            dailyTotal = activeIntakeRecords.stream()
                     .filter(r -> ld.equals(r.getDate()))
                     .mapToDouble(r -> r.getWeight() != null ? r.getWeight() : 0.0)
                     .sum();
@@ -413,6 +529,43 @@ public class MobileWaitingController {
                 return "redirect:/mobile/waiting_dashboard";
             }
 
+            if (hasAmigos) {
+                String mismatch = validateBatchLotMatch(amigosBatch, amigosLot);
+                if (mismatch != null) {
+                    redirectAttributes.addFlashAttribute("errorMessage", "❌ Amigos Batch/Lot Mismatch: " + mismatch);
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+                if (isBatchIdAlreadyUsed(amigosBatch.trim() + " ( Amigos )")) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Duplicate Batch ID: \"" + amigosBatch.trim() + " ( Amigos )\" has already been finalized.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+            }
+            if (hasEstate) {
+                String mismatch = validateBatchLotMatch(estateBatch, estateLot);
+                if (mismatch != null) {
+                    redirectAttributes.addFlashAttribute("errorMessage", "❌ Estate Batch/Lot Mismatch: " + mismatch);
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+                if (isBatchIdAlreadyUsed(estateBatch.trim() + " ( Estate )")) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Duplicate Batch ID: \"" + estateBatch.trim() + " ( Estate )\" has already been finalized.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+            }
+            if (hasLotfa) {
+                String mismatch = validateBatchLotMatch(lotfaBatch, lotfaLot);
+                if (mismatch != null) {
+                    redirectAttributes.addFlashAttribute("errorMessage", "❌ LOTFA Batch/Lot Mismatch: " + mismatch);
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+                if (isBatchIdAlreadyUsed(lotfaBatch.trim() + " ( Farmer Group )")) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Duplicate Batch ID: \"" + lotfaBatch.trim() + " ( Farmer Group )\" has already been finalized.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+            }
+
             // ✅ FIX #1: Update PENDING records and mark as FINALIZED
             int updatedCount = 0;
             LocalDateTime now = LocalDateTime.now();
@@ -446,6 +599,13 @@ public class MobileWaitingController {
                         waitingRepo.save(wp);
                         updatedCount++;
                     }
+                } else {
+                    // Record already has a Batch ID (e.g. moved back from Long Withering)
+                    wp.setOfficerName(finalOfficer.trim());
+                    wp.setStatus("FINALIZED");
+                    wp.setFinalizedAt(now);
+                    waitingRepo.save(wp);
+                    updatedCount++;
                 }
             }
 
@@ -464,6 +624,388 @@ public class MobileWaitingController {
         }
         return "redirect:/mobile/waiting_dashboard";
     }
+
+    @PostMapping("/api/waiting/create-custom-batch")
+    @Transactional
+    public String createCustomBatch(
+            @RequestParam(value = "selectedRecordIds", required = false) List<Long> selectedRecordIds,
+            @RequestParam(value = "customBatchId", required = false) String customBatchId,
+            @RequestParam(value = "customLotNumber", required = false) String customLotNumber,
+            @RequestParam(value = "officerSelect", required = false) String officerSelect,
+            @RequestParam(value = "customOfficerName", required = false) String customOfficerName,
+            HttpSession session,
+            RedirectAttributes redirectAttributes) {
+
+        String username = (String) session.getAttribute("username");
+        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (admin == null || !permissionService.hasPermission(admin, "WEIGHING_FINALIZE")) {
+            redirectAttributes.addFlashAttribute("errorMessage", "You don't have permission to finalize records.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        try {
+            List<WaitingPoint> unresolved = resolveUnassignedPending();
+            if (!unresolved.isEmpty()) {
+                keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                String ids = unresolved.stream().map(WaitingPoint::getSupplierId).distinct()
+                        .collect(Collectors.joining(", "));
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ Add these farmers to the system before creating a batch: " + ids);
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            String finalOfficer = resolveOfficerName(officerSelect, customOfficerName);
+            if (finalOfficer == null) {
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ Officer Required: Please select or identify the Responsible Officer before creating a batch.");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            if (selectedRecordIds == null || selectedRecordIds.isEmpty()) {
+                keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ No Records Selected: Please select at least one farmer/row using the checkboxes or Farmer ID dropdown.");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            String trimmedBatchId = customBatchId != null ? customBatchId.trim() : "";
+            if (trimmedBatchId.isEmpty() || trimmedBatchId.contains("+")
+                    || !CUSTOM_GT_BATCH_PATTERN.matcher(trimmedBatchId).matches()) {
+                keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ Invalid Batch ID: Please enter a Green Tea Batch ID matching the format 140/1/GT... (no '+' allowed).");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            List<WaitingPoint> selectedRecords = waitingRepo.findAllById(selectedRecordIds);
+            if (selectedRecords.size() != new LinkedHashSet<>(selectedRecordIds).size()) {
+                keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ One or more selected records could not be found.");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            for (WaitingPoint wp : selectedRecords) {
+                if (wp.getStatus() != null && !"PENDING".equals(wp.getStatus())) {
+                    keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Record for Farmer " + wp.getSupplierId() + " has already been finalized.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+                if (!isKnownSection(wp.getSection())) {
+                    keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Farmer " + wp.getSupplierId() + " does not have a valid section assigned.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+            }
+
+            String finalLot = (customLotNumber != null && !customLotNumber.trim().isEmpty())
+                    ? customLotNumber.trim()
+                    : trimmedBatchId;
+
+            String customMismatch = validateBatchLotMatch(trimmedBatchId, finalLot);
+            if (customMismatch != null) {
+                keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                redirectAttributes.addFlashAttribute("errorMessage", "❌ Batch/Lot Mismatch: " + customMismatch);
+                return "redirect:/mobile/waiting_dashboard";
+            }
+            if (isBatchIdAlreadyUsed(trimmedBatchId)) {
+                keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ Duplicate Batch ID: \"" + trimmedBatchId + "\" has already been finalized.");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+            LocalDateTime now = LocalDateTime.now();
+
+            for (WaitingPoint wp : selectedRecords) {
+                wp.setBatchId(trimmedBatchId);
+                wp.setLotNumber(finalLot);
+                wp.setOfficerName(finalOfficer);
+                wp.setStatus("FINALIZED");
+                wp.setFinalizedAt(now);
+                waitingRepo.save(wp);
+            }
+
+            NotificationEvent event = new NotificationEvent();
+            event.setEventType("WEIGHING");
+            event.setMessage(finalOfficer + " created Green Tea batch " + trimmedBatchId + " ("
+                    + selectedRecords.size() + " record" + (selectedRecords.size() == 1 ? "" : "s")
+                    + ") and sent to Withering Point");
+            notificationRepo.save(event);
+
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "✅ Batch " + trimmedBatchId + " created for " + selectedRecords.size()
+                            + " record(s) and sent to Withering Point.");
+        } catch (Exception e) {
+            keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+            redirectAttributes.addFlashAttribute("errorMessage", "❌ Error: " + e.getMessage());
+        }
+        return "redirect:/mobile/waiting_dashboard";
+    }
+
+    private String formatSectionTaggedValue(String rawValue, String section) {
+        String trimmed = rawValue != null ? rawValue.trim() : "";
+        if (trimmed.isEmpty()) return "";
+        if (trimmed.contains("(") || CUSTOM_GT_BATCH_PATTERN.matcher(trimmed).matches()) {
+            return trimmed;
+        }
+        if ("Amigos".equalsIgnoreCase(section)) {
+            return trimmed + " ( Amigos )";
+        } else if ("Estate".equalsIgnoreCase(section)) {
+            return trimmed + " ( Estate )";
+        } else if ("Farmer Group".equalsIgnoreCase(section)) {
+            return trimmed + " ( Farmer Group )";
+        }
+        return trimmed;
+    }
+
+    @PostMapping("/api/waiting/set-long-withering")
+    @Transactional
+    public String setToLongWithering(
+            @RequestParam(value = "selectedRecordIds", required = false) List<Long> selectedRecordIds,
+            @RequestParam(value = "batchId", required = false) String batchId,
+            @RequestParam(value = "lotNumber", required = false) String lotNumber,
+            @RequestParam(value = "officerSelect", required = false) String officerSelect,
+            @RequestParam(value = "customOfficerName", required = false) String customOfficerName,
+            HttpSession session,
+            RedirectAttributes redirectAttributes) {
+
+        String username = (String) session.getAttribute("username");
+        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (admin == null || (!permissionService.hasPermission(admin, "WEIGHING_FINALIZE")
+                && !permissionService.hasPermission(admin, "WEIGHING_UPLOAD_CSV"))) {
+            redirectAttributes.addFlashAttribute("errorMessage", "You don't have permission to update weighing records.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+
+        if (selectedRecordIds == null || selectedRecordIds.isEmpty()) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "❌ No Records Selected: Please select at least one record to set to Long Withering.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        String trimmedBatch = batchId != null ? batchId.trim() : "";
+        String trimmedLot = lotNumber != null ? lotNumber.trim() : "";
+        if (trimmedBatch.isEmpty() || trimmedLot.isEmpty()) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "❌ Batch ID and Lot Number are required before setting records to Long Withering.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        String lwMismatch = validateBatchLotMatch(trimmedBatch, trimmedLot);
+        if (lwMismatch != null) {
+            redirectAttributes.addFlashAttribute("errorMessage", "❌ Batch/Lot Mismatch: " + lwMismatch);
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        try {
+            List<WaitingPoint> selectedRecords = waitingRepo.findAllById(selectedRecordIds);
+            if (selectedRecords.size() != new LinkedHashSet<>(selectedRecordIds).size()) {
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ One or more selected records could not be found.");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            for (WaitingPoint wp : selectedRecords) {
+                if (wp.getStatus() != null && !"PENDING".equals(wp.getStatus())) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Record for Farmer " + wp.getSupplierId() + " is not in Pending status.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+                String formattedBatch = formatSectionTaggedValue(trimmedBatch, wp.getSection());
+                if (isBatchIdAlreadyUsed(formattedBatch)) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Duplicate Batch ID: \"" + formattedBatch + "\" has already been finalized.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+            }
+
+            double totalWeight = 0.0;
+            for (WaitingPoint wp : selectedRecords) {
+                wp.setStatus("LONG_WITHERING");
+                wp.setBatchId(formatSectionTaggedValue(trimmedBatch, wp.getSection()));
+                wp.setLotNumber(formatSectionTaggedValue(trimmedLot, wp.getSection()));
+                waitingRepo.save(wp);
+                totalWeight += (wp.getWeight() != null ? wp.getWeight() : 0.0);
+            }
+
+            String actor = resolveOfficerName(officerSelect, customOfficerName);
+            if (actor == null) {
+                actor = username;
+            }
+
+            NotificationEvent event = new NotificationEvent();
+            event.setEventType("WEIGHING");
+            event.setMessage(actor + " set " + selectedRecords.size() + " record"
+                    + (selectedRecords.size() == 1 ? "" : "s") + " ("
+                    + String.format("%.2f", totalWeight) + " kg, Batch " + trimmedBatch + ") to Long Withering");
+            notificationRepo.save(event);
+
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "✅ " + selectedRecords.size() + " record(s) (" + String.format("%.2f", totalWeight)
+                            + " kg) saved to Long Withering under Batch " + trimmedBatch + ".");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("errorMessage", "❌ Error: " + e.getMessage());
+        }
+        return "redirect:/mobile/waiting_dashboard";
+    }
+
+    @PostMapping("/api/waiting/process-long-withering")
+    @Transactional
+    public String processLongWithering(
+            @RequestParam(value = "selectedLongWitheringIds", required = false) List<Long> selectedLongWitheringIds,
+            @RequestParam(value = "officerSelect", required = false) String officerSelect,
+            @RequestParam(value = "customOfficerName", required = false) String customOfficerName,
+            HttpSession session,
+            RedirectAttributes redirectAttributes) {
+
+        String username = (String) session.getAttribute("username");
+        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (admin == null || (!permissionService.hasPermission(admin, "WEIGHING_FINALIZE")
+                && !permissionService.hasPermission(admin, "WEIGHING_UPLOAD_CSV"))) {
+            redirectAttributes.addFlashAttribute("errorMessage", "You don't have permission to process Long Withering records.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+
+        if (selectedLongWitheringIds == null || selectedLongWitheringIds.isEmpty()) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "❌ No Long Withering Records Selected: Please select at least one record to process.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        try {
+            List<WaitingPoint> selectedRecords = waitingRepo.findAllById(selectedLongWitheringIds);
+            if (selectedRecords.size() != new LinkedHashSet<>(selectedLongWitheringIds).size()) {
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ One or more selected Long Withering records could not be found.");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            for (WaitingPoint wp : selectedRecords) {
+                if (!"LONG_WITHERING".equals(wp.getStatus())) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Record for Farmer " + wp.getSupplierId() + " is not in Long Withering status.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+            }
+
+            double totalWeight = 0.0;
+            for (WaitingPoint wp : selectedRecords) {
+                wp.setStatus("PENDING");
+                wp.setOfficerName("");
+                waitingRepo.save(wp);
+                totalWeight += (wp.getWeight() != null ? wp.getWeight() : 0.0);
+            }
+
+            String actor = resolveOfficerName(officerSelect, customOfficerName);
+            if (actor == null) {
+                actor = username;
+            }
+
+            NotificationEvent event = new NotificationEvent();
+            event.setEventType("WEIGHING");
+            event.setMessage(actor + " moved " + selectedRecords.size() + " Long Withering record"
+                    + (selectedRecords.size() == 1 ? "" : "s") + " ("
+                    + String.format("%.2f", totalWeight) + " kg) back to Pending for processing");
+            notificationRepo.save(event);
+
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "✅ " + selectedRecords.size() + " Long Withering record(s) (" + String.format("%.2f", totalWeight)
+                            + " kg) moved to Pending with their saved Batch & Lot IDs.");
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("errorMessage", "❌ Error: " + e.getMessage());
+        }
+        return "redirect:/mobile/waiting_dashboard";
+    }
+
+    @PostMapping("/api/waiting/finalize-long-withering")
+    @Transactional
+    public String finalizeLongWithering(
+            @RequestParam(value = "selectedLongWitheringIds", required = false) List<Long> selectedLongWitheringIds,
+            @RequestParam(value = "officerSelect", required = false) String officerSelect,
+            @RequestParam(value = "customOfficerName", required = false) String customOfficerName,
+            HttpSession session,
+            RedirectAttributes redirectAttributes) {
+
+        String username = (String) session.getAttribute("username");
+        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (admin == null || !permissionService.hasPermission(admin, "WEIGHING_FINALIZE")) {
+            redirectAttributes.addFlashAttribute("errorMessage", "You don't have permission to finalize records.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        keepOfficer(redirectAttributes, officerSelect, customOfficerName);
+
+        String finalOfficer = resolveOfficerName(officerSelect, customOfficerName);
+        if (finalOfficer == null) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "❌ Officer Required: Please select or identify the Responsible Officer before finalizing Long Withering records.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        if (selectedLongWitheringIds == null || selectedLongWitheringIds.isEmpty()) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "❌ No Long Withering Records Selected: Please select at least one record to finalize.");
+            return "redirect:/mobile/waiting_dashboard";
+        }
+
+        try {
+            List<WaitingPoint> selectedRecords = waitingRepo.findAllById(selectedLongWitheringIds);
+            if (selectedRecords.size() != new LinkedHashSet<>(selectedLongWitheringIds).size()) {
+                redirectAttributes.addFlashAttribute("errorMessage",
+                        "❌ One or more selected Long Withering records could not be found.");
+                return "redirect:/mobile/waiting_dashboard";
+            }
+
+            for (WaitingPoint wp : selectedRecords) {
+                if (!"LONG_WITHERING".equals(wp.getStatus())) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Record for Farmer " + wp.getSupplierId() + " is not in Long Withering status.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+                if (!isKnownSection(wp.getSection())) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Farmer " + wp.getSupplierId() + " does not have a valid section assigned.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+                if (wp.getBatchId() == null || wp.getBatchId().trim().isEmpty()
+                        || wp.getLotNumber() == null || wp.getLotNumber().trim().isEmpty()) {
+                    redirectAttributes.addFlashAttribute("errorMessage",
+                            "❌ Record for Farmer " + wp.getSupplierId() + " is missing a Batch ID or Lot Number. Move it to Pending to assign one.");
+                    return "redirect:/mobile/waiting_dashboard";
+                }
+            }
+
+            LocalDateTime now = LocalDateTime.now();
+            double totalWeight = 0.0;
+            for (WaitingPoint wp : selectedRecords) {
+                wp.setOfficerName(finalOfficer);
+                wp.setStatus("FINALIZED");
+                wp.setFinalizedAt(now);
+                waitingRepo.save(wp);
+                totalWeight += (wp.getWeight() != null ? wp.getWeight() : 0.0);
+            }
+
+            NotificationEvent event = new NotificationEvent();
+            event.setEventType("WEIGHING");
+            event.setMessage(finalOfficer + " finalized " + selectedRecords.size() + " Long Withering record"
+                    + (selectedRecords.size() == 1 ? "" : "s") + " ("
+                    + String.format("%.2f", totalWeight) + " kg) at Weighing Point");
+            notificationRepo.save(event);
+
+            redirectAttributes.addFlashAttribute("successMessage",
+                    "✅ Success: " + selectedRecords.size() + " Long Withering record(s) finalized with Officer: " + finalOfficer);
+        } catch (Exception e) {
+            redirectAttributes.addFlashAttribute("errorMessage", "❌ Error: " + e.getMessage());
+        }
+        return "redirect:/mobile/waiting_dashboard";
+    }
+
     @PostMapping("/api/waiting/add-supplier")
     public String addSupplierFromWeighing(@RequestParam String supplierId,
                                           @RequestParam String name,
