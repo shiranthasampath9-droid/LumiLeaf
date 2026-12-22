@@ -44,6 +44,8 @@ public class Blending {
 
     private String status = "PENDING";
 
+    private Boolean stockDeducted = false;
+
     // --- Helper Logic for Traceability ---
     public String[] getIndividualBatchNumbers() {
         if (this.batchNumber == null || this.batchNumber.isEmpty()) {
@@ -108,4 +110,7 @@ public class Blending {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public boolean isStockDeducted() { return Boolean.TRUE.equals(stockDeducted); }
+    public void setStockDeducted(Boolean stockDeducted) { this.stockDeducted = stockDeducted; }
 }

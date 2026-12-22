@@ -2,6 +2,7 @@
 <html xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="_csrf" th:content="${_csrf.token}"/>
     <meta name="_csrf_header" th:content="${_csrf.headerName}"/>
     <title>Supplier Management | LumiLeaf</title>
@@ -26,6 +27,33 @@
         .nav-tabs .nav-link { font-weight: bold; color: #6c757d; border-radius: 10px 10px 0 0; border: none; padding: 12px 20px; }
         .nav-tabs .nav-link.active { color: var(--primary-green); border-bottom: 3px solid var(--primary-green); background: transparent; }
         .nav-tabs .nav-link#deleted-tab.active { color: #d32f2f; border-bottom: 3px solid #d32f2f; }
+
+        /* Consistent column alignment across all section tables */
+        .active-supplier-table,
+        #deletedSuppliersTable {
+            table-layout: fixed;
+            min-width: 760px;
+        }
+        .active-supplier-table th:nth-child(1),
+        .active-supplier-table td:nth-child(1),
+        #deletedSuppliersTable th:nth-child(1),
+        #deletedSuppliersTable td:nth-child(1) { width: 36%; }
+        .active-supplier-table th:nth-child(2),
+        .active-supplier-table td:nth-child(2),
+        #deletedSuppliersTable th:nth-child(2),
+        #deletedSuppliersTable td:nth-child(2) { width: 14%; white-space: nowrap; }
+        .active-supplier-table th:nth-child(3),
+        .active-supplier-table td:nth-child(3),
+        #deletedSuppliersTable th:nth-child(3),
+        #deletedSuppliersTable td:nth-child(3) { width: 18%; white-space: nowrap; }
+        .active-supplier-table th:nth-child(4),
+        .active-supplier-table td:nth-child(4),
+        #deletedSuppliersTable th:nth-child(4),
+        #deletedSuppliersTable td:nth-child(4) { width: 18%; white-space: nowrap; }
+        .active-supplier-table th:nth-child(5),
+        .active-supplier-table td:nth-child(5),
+        #deletedSuppliersTable th:nth-child(5),
+        #deletedSuppliersTable td:nth-child(5) { width: 14%; white-space: nowrap; }
     </style>
     <div th:replace="~{fragments/pwa-head :: pwaHead}"></div>
 </head>

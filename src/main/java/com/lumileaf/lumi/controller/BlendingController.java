@@ -35,6 +35,7 @@ import com.lumileaf.lumi.repository.GradeTransactionRepository;
 import com.lumileaf.lumi.model.Admin;
 import com.lumileaf.lumi.repository.AdminRepository;
 import com.lumileaf.lumi.service.PermissionService;
+import com.lumileaf.lumi.util.BatchIdUtils;
 
 
 @Controller
@@ -86,17 +87,20 @@ public class BlendingController {
         if (session.getAttribute("username") == null) {
             return ResponseEntity.status(401).build();
         }
-        String[] allGrades = {"OP1", "OPA", "BOP1", "PEKOE", "BOP", "BOPF", "EB", "FFSP", "FFEXS", "BOP1A", "DUST", "BM", "BP", "REFUSE"};
+        String[] allGrades = {"OP1", "OPA", "BOP1", "PEKOE", "BOP", "BOPF", "EB", "FFSP", "FFEXS", "BOP1A", "DUST", "BM", "BP", "REFUSE", "GT BOPF", "GT OP", "GT OPA"};
         Map<String, Double> summary = new HashMap<>();
         List<Blending> allBlends = blendingRepo.findAll();
 
         for (String g : allGrades) {
+            boolean isGtGrade = g.startsWith("GT ");
             double prodStock = productionRepo.findAll().stream()
                     .filter(b -> "APPROVED".equals(b.getStatus()))
+                    .filter(b -> isGtGrade == (BatchIdUtils.isGreenTea(b.getLotNumber()) || BatchIdUtils.isGreenTea(b.getProductionId())))
                     .mapToDouble(b -> getStockForGrade(b, g)).sum();
 
             double stockProdStock = stockProductionRepo.findAll().stream()
                     .filter(sp -> "APPROVED".equals(sp.getStatus()))
+                    .filter(sp -> isGtGrade == BatchIdUtils.isGreenTea(sp.getLotNumber()))
                     .mapToDouble(sp -> applyTransactionAdjustments(sp, g)).sum();
 
             double remnantStock = blendBalanceRepo.findAll().stream()
@@ -104,7 +108,7 @@ public class BlendingController {
 
             double usedQty = allBlends.stream()
                     .filter(b -> isSameGrade(g, b.getGrade()))
-                    .filter(b -> "APPROVED".equals(b.getStatus()))
+                    .filter(b -> !b.isStockDeducted() && "APPROVED".equals(b.getStatus()))
                     .mapToDouble(b -> b.getQuantity() != null ? b.getQuantity() : 0.0).sum();
 
             double available = Math.round((prodStock + stockProdStock + remnantStock - usedQty) * 100.0) / 100.0;
@@ -136,6 +140,9 @@ public class BlendingController {
                 case "BM" -> tx.getBm();
                 case "BP" -> tx.getBp();
                 case "REFUSE" -> tx.getRefusedTea();
+                case "GT BOPF" -> tx.getGtBopf();
+                case "GT OP" -> tx.getGtOp();
+                case "GT OPA" -> tx.getGtOpa();
                 default -> null;
             };
             amount += (targetVal != null) ? targetVal : 0.0;
@@ -153,22 +160,29 @@ public class BlendingController {
         return normalizeGradeKey(a).equals(normalizeGradeKey(b));
     }
 
-    private double getUsedApprovedQty(String sourceRef, String grade, Long excludeBlendId) {
+    private double getUsedApprovedQty(String sourceRef, String grade, boolean isRemnant, Long excludeBlendId) {
         if (sourceRef == null || grade == null) return 0.0;
         String normGrade = normalizeGradeKey(grade);
-        double used = Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sourceRef, normGrade)).orElse(0.0);
+        double used = isRemnant
+                ? Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sourceRef, normGrade)).orElse(0.0)
+                : Optional.ofNullable(blendingRepo.sumUndeductedApprovedQuantityByBatchAndGrade(sourceRef, normGrade)).orElse(0.0);
         if ("REFUSE".equals(normGrade)) {
-            used += Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sourceRef, "REFUSEDTEA")).orElse(0.0);
+            used += isRemnant
+                    ? Optional.ofNullable(blendingRepo.sumQuantityByBatchAndGrade(sourceRef, "REFUSEDTEA")).orElse(0.0)
+                    : Optional.ofNullable(blendingRepo.sumUndeductedApprovedQuantityByBatchAndGrade(sourceRef, "REFUSEDTEA")).orElse(0.0);
         }
         if (excludeBlendId != null) {
             Optional<Blending> existingOpt = blendingRepo.findById(excludeBlendId);
             if (existingOpt.isPresent()) {
                 Blending existing = existingOpt.get();
-                if ("APPROVED".equalsIgnoreCase(existing.getStatus())
-                        && sourceRef.equals(existing.getBatchNumber())
+                if (sourceRef.equals(existing.getBatchNumber())
                         && isSameGrade(normGrade, existing.getGrade())
                         && existing.getQuantity() != null) {
-                    used = Math.max(0.0, used - existing.getQuantity());
+                    if (existing.isStockDeducted()) {
+                        used -= existing.getQuantity();
+                    } else if ("APPROVED".equalsIgnoreCase(existing.getStatus())) {
+                        used = Math.max(0.0, used - existing.getQuantity());
+                    }
                 }
             }
         }
@@ -183,15 +197,18 @@ public class BlendingController {
             Optional<BlendBalance> balanceOpt = blendBalanceRepo.findByBlendId(sourceRef);
             if (balanceOpt.isEmpty()) return Optional.empty();
             double originalQty = getGradeValueFromBalance(balanceOpt.get(), grade);
-            double usedAlready = getUsedApprovedQty(sourceRef, grade, excludeBlendId);
+            double usedAlready = getUsedApprovedQty(sourceRef, grade, true, excludeBlendId);
             return Optional.of(originalQty - usedAlready);
         }
 
+        boolean isGtGrade = normalizeGradeKey(grade).startsWith("GT ");
         List<ProductionBatch> approvedBatches = productionRepo.findAllByLotNumber(sourceRef).stream()
                 .filter(b -> "APPROVED".equals(b.getStatus()))
+                .filter(b -> isGtGrade == (BatchIdUtils.isGreenTea(b.getLotNumber()) || BatchIdUtils.isGreenTea(b.getProductionId())))
                 .collect(Collectors.toList());
         Optional<StockProduction> stockOpt = stockProductionRepo.findByLotNumber(sourceRef)
-                .filter(sp -> "APPROVED".equals(sp.getStatus()));
+                .filter(sp -> "APPROVED".equals(sp.getStatus()))
+                .filter(sp -> isGtGrade == BatchIdUtils.isGreenTea(sp.getLotNumber()));
 
         if (approvedBatches.isEmpty() && stockOpt.isEmpty()) {
             return Optional.empty();
@@ -203,7 +220,7 @@ public class BlendingController {
         if (stockOpt.isPresent()) {
             originalQty += applyTransactionAdjustments(stockOpt.get(), grade);
         }
-        double usedQty = getUsedApprovedQty(sourceRef, grade, excludeBlendId);
+        double usedQty = getUsedApprovedQty(sourceRef, grade, false, excludeBlendId);
         return Optional.of(originalQty - usedQty);
     }
     @GetMapping("/api/blending/{id}/contributions")
@@ -280,10 +297,13 @@ public class BlendingController {
         }
         Map<String, Object> data = new HashMap<>();
         String upperGrade = normalizeGradeKey(grade);
+        boolean isGtGrade = upperGrade.startsWith("GT ");
 
         Map<String, Double> rawByLot = new LinkedHashMap<>();
         for (ProductionBatch batch : productionRepo.findAll()) {
             if (!"APPROVED".equals(batch.getStatus()) || batch.getLotNumber() == null) continue;
+            boolean batchIsGt = BatchIdUtils.isGreenTea(batch.getLotNumber()) || BatchIdUtils.isGreenTea(batch.getProductionId());
+            if (isGtGrade != batchIsGt) continue;
             double qty = getStockForGrade(batch, upperGrade);
             if (qty > 0) {
                 rawByLot.merge(batch.getLotNumber(), qty, Double::sum);
@@ -292,7 +312,8 @@ public class BlendingController {
 
         List<StockProduction> relevantStockLots = stockProductionRepo.findAll().stream()
                 .filter(sp -> "APPROVED".equals(sp.getStatus()))
-                .filter(sp -> sp.getLotNumber() != null && applyTransactionAdjustments(sp, upperGrade) > 0)
+                .filter(sp -> sp.getLotNumber() != null && isGtGrade == BatchIdUtils.isGreenTea(sp.getLotNumber()))
+                .filter(sp -> applyTransactionAdjustments(sp, upperGrade) > 0)
                 .collect(Collectors.toList());
 
         for (StockProduction sp : relevantStockLots) {
@@ -302,7 +323,7 @@ public class BlendingController {
         Map<String, Double> batchStock = new HashMap<>();
         for (Map.Entry<String, Double> entry : rawByLot.entrySet()) {
             String lot = entry.getKey();
-            double remaining = entry.getValue() - getUsedApprovedQty(lot, upperGrade, null);
+            double remaining = entry.getValue() - getUsedApprovedQty(lot, upperGrade, false, null);
             if (remaining > 0) {
                 batchStock.put(lot, round(remaining));
             }
@@ -313,7 +334,7 @@ public class BlendingController {
 
         for (BlendBalance b : allBalances) {
             double original = getGradeValueFromBalance(b, upperGrade);
-            double remaining = round(original - getUsedApprovedQty(b.getBlendId(), upperGrade, null));
+            double remaining = round(original - getUsedApprovedQty(b.getBlendId(), upperGrade, true, null));
 
             if (remaining > 0) {
                 remnantBalances.put(b.getBlendId(), remaining);
@@ -375,26 +396,23 @@ public class BlendingController {
             return "redirect:/blending";
         }
 
-        if (isRemnantSource) {
-            blending.setBatchNumber(sourceRef);
-        }
-
         if (blending.getStatus() == null || blending.getStatus().isBlank()) {
             blending.setStatus("PENDING");
         }
 
+        List<Blending> sameInvoiceLines = List.of();
         if ("APPROVED".equals(blending.getStatus())) {
-            List<Blending> sameInvoiceLines = blendingRepo.findByInvoiceNumber(blending.getInvoiceNumber());
+            sameInvoiceLines = blendingRepo.findByInvoiceNumber(blending.getInvoiceNumber());
             Map<String, Double> requiredBySourceAndGrade = new LinkedHashMap<>();
             Map<String, Boolean> remnantFlags = new HashMap<>();
 
-            String currentKey = blending.getBatchNumber() + "||" + normalizeGradeKey(blending.getGrade());
+            String currentKey = sourceRef + "||" + normalizeGradeKey(blending.getGrade());
             requiredBySourceAndGrade.put(currentKey, blending.getQuantity());
             remnantFlags.put(currentKey, isRemnantSource);
 
             for (Blending line : sameInvoiceLines) {
                 if (blending.getId() != null && blending.getId().equals(line.getId())) continue;
-                if ("PENDING".equals(line.getStatus())) {
+                if ("PENDING".equals(line.getStatus()) && !line.isStockDeducted()) {
                     boolean lineRemnant = line.getBlendingNumber() != null && !line.getBlendingNumber().isBlank();
                     String key = line.getBatchNumber() + "||" + normalizeGradeKey(line.getGrade());
                     requiredBySourceAndGrade.merge(key, line.getQuantity() != null ? line.getQuantity() : 0.0, Double::sum);
@@ -415,7 +433,24 @@ public class BlendingController {
                     return "redirect:/blending";
                 }
             }
+        }
 
+        if (isRemnantSource) {
+            blending.setBatchNumber(sourceRef);
+            blending.setStockDeducted(false);
+        } else {
+            if (blending.getId() != null) {
+                blendingRepo.findById(blending.getId()).ifPresent(existing -> {
+                    if (existing.isStockDeducted() && existing.getQuantity() != null && existing.getQuantity() > 0) {
+                        adjustStockProductionGrade(existing.getBatchNumber(), existing.getGrade(), existing.getQuantity());
+                    }
+                });
+            }
+            boolean deducted = adjustStockProductionGrade(sourceRef, blending.getGrade(), -blending.getQuantity());
+            blending.setStockDeducted(deducted);
+        }
+
+        if ("APPROVED".equals(blending.getStatus())) {
             blendingRepo.save(blending);
             for (Blending line : sameInvoiceLines) {
                 if (blending.getId() != null && blending.getId().equals(line.getId())) continue;
@@ -448,6 +483,9 @@ public class BlendingController {
             case "BM"     -> balance.getBm();
             case "BP"     -> balance.getBp();
             case "REFUSE", "REFUSEDTEA" -> balance.getRefusedTea();
+            case "GT BOPF" -> balance.getGtBopf();
+            case "GT OP" -> balance.getGtOp();
+            case "GT OPA" -> balance.getGtOpa();
             default -> 0.0;
         };
         return (value != null) ? value : 0.0;
@@ -470,6 +508,9 @@ public class BlendingController {
             case "BM" -> batch.getBm();
             case "BP" -> batch.getBp();
             case "REFUSE", "REFUSEDTEA" -> batch.getRefusedTea();
+            case "GT BOPF" -> batch.getBopf();
+            case "GT OP" -> batch.getOp();
+            case "GT OPA" -> batch.getOpa();
             default -> 0.0;
         };
         return (value != null) ? value : 0.0;
@@ -494,9 +535,45 @@ public class BlendingController {
             case "BM" -> sp.getBm();
             case "BP" -> sp.getBp();
             case "REFUSE", "REFUSEDTEA" -> sp.getRefusedTea();
+            case "GT BOPF" -> sp.getBopf();
+            case "GT OP" -> sp.getOp();
+            case "GT OPA" -> sp.getOpa();
             default -> 0.0;
         };
         return (value != null) ? value : 0.0;
+    }
+
+    private boolean adjustStockProductionGrade(String lotNumber, String grade, double delta) {
+        if (lotNumber == null || lotNumber.isBlank() || grade == null || grade.isBlank() || delta == 0.0) {
+            return false;
+        }
+        Optional<StockProduction> spOpt = stockProductionRepo.findByLotNumber(lotNumber);
+        if (spOpt.isEmpty()) {
+            return false;
+        }
+        StockProduction sp = spOpt.get();
+        String norm = normalizeGradeKey(grade);
+        switch (norm) {
+            case "OP1" -> sp.setOp1(Math.max(0.0, round((sp.getOp1() != null ? sp.getOp1() : 0.0) + delta)));
+            case "OPA", "GT OPA" -> sp.setOpa(Math.max(0.0, round((sp.getOpa() != null ? sp.getOpa() : 0.0) + delta)));
+            case "BOP1" -> sp.setBop1(Math.max(0.0, round((sp.getBop1() != null ? sp.getBop1() : 0.0) + delta)));
+            case "PEKOE" -> sp.setPekoe(Math.max(0.0, round((sp.getPekoe() != null ? sp.getPekoe() : 0.0) + delta)));
+            case "BOP" -> sp.setBop(Math.max(0.0, round((sp.getBop() != null ? sp.getBop() : 0.0) + delta)));
+            case "BOPF", "GT BOPF" -> sp.setBopf(Math.max(0.0, round((sp.getBopf() != null ? sp.getBopf() : 0.0) + delta)));
+            case "GT OP", "OP" -> sp.setOp(Math.max(0.0, round((sp.getOp() != null ? sp.getOp() : 0.0) + delta)));
+            case "EB" -> sp.setEb(Math.max(0.0, round((sp.getEb() != null ? sp.getEb() : 0.0) + delta)));
+            case "FFSP" -> sp.setFfsp(Math.max(0.0, round((sp.getFfsp() != null ? sp.getFfsp() : 0.0) + delta)));
+            case "FFEXS" -> sp.setFfexs(Math.max(0.0, round((sp.getFfexs() != null ? sp.getFfexs() : 0.0) + delta)));
+            case "BOP1A" -> sp.setBop1A(Math.max(0.0, round((sp.getBop1A() != null ? sp.getBop1A() : 0.0) + delta)));
+            case "DUST" -> sp.setDust(Math.max(0.0, round((sp.getDust() != null ? sp.getDust() : 0.0) + delta)));
+            case "BM" -> sp.setBm(Math.max(0.0, round((sp.getBm() != null ? sp.getBm() : 0.0) + delta)));
+            case "BP" -> sp.setBp(Math.max(0.0, round((sp.getBp() != null ? sp.getBp() : 0.0) + delta)));
+            case "REFUSE", "REFUSEDTEA" -> sp.setRefusedTea(Math.max(0.0, round((sp.getRefusedTea() != null ? sp.getRefusedTea() : 0.0) + delta)));
+            default -> { return false; }
+        }
+        sp.setTotal(Math.max(0.0, round((sp.getTotal() != null ? sp.getTotal() : 0.0) + delta)));
+        stockProductionRepo.save(sp);
+        return true;
     }
 
     private double round(double v) {
@@ -525,6 +602,12 @@ public class BlendingController {
                 ra.addFlashAttribute("error", "Insufficient stock to approve! '" + blend.getBatchNumber()
                         + "' only has " + avail + "kg of " + blend.getGrade() + " remaining.");
                 return "redirect:/blending";
+            }
+        }
+        if ("REJECTED".equalsIgnoreCase(status) && !"REJECTED".equalsIgnoreCase(blend.getStatus())) {
+            if (blend.isStockDeducted() && blend.getQuantity() != null && blend.getQuantity() > 0) {
+                adjustStockProductionGrade(blend.getBatchNumber(), blend.getGrade(), blend.getQuantity());
+                blend.setStockDeducted(false);
             }
         }
         blend.setStatus(status);
@@ -582,6 +665,64 @@ public class BlendingController {
         }
         return "redirect:/blending";
     }
+
+    @PostMapping("/blending/buyers/update")
+    public String updateBuyer(@RequestParam Long id, @RequestParam(required = false) String name, HttpSession session, RedirectAttributes ra) {
+        String username = (String) session.getAttribute("username");
+        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (admin == null || !permissionService.hasPermission(admin, "QA_MAKE_BLENDING")) {
+            ra.addFlashAttribute("error", "You don't have permission to manage buyers.");
+            return "redirect:/blending";
+        }
+        Optional<Buyer> buyerOpt = buyerRepo.findById(id);
+        if (buyerOpt.isEmpty()) {
+            ra.addFlashAttribute("error", "Buyer not found.");
+            return "redirect:/blending";
+        }
+        String trimmedName = name != null ? name.trim() : "";
+        if (trimmedName.isEmpty()) {
+            ra.addFlashAttribute("error", "Buyer name cannot be empty.");
+            return "redirect:/blending";
+        }
+        if (trimmedName.length() > 255) {
+            ra.addFlashAttribute("error", "Buyer name cannot exceed 255 characters.");
+            return "redirect:/blending";
+        }
+        boolean duplicate = buyerRepo.findAll().stream()
+                .anyMatch(b -> !b.getId().equals(id) && b.getName() != null && b.getName().equalsIgnoreCase(trimmedName));
+        if (duplicate) {
+            ra.addFlashAttribute("error", "Buyer '" + trimmedName + "' already exists.");
+            return "redirect:/blending";
+        }
+        try {
+            Buyer buyer = buyerOpt.get();
+            buyer.setName(trimmedName);
+            buyerRepo.save(buyer);
+            ra.addFlashAttribute("success", "Buyer updated to '" + trimmedName + "'.");
+        } catch (DataIntegrityViolationException e) {
+            ra.addFlashAttribute("error", "Could not update buyer '" + trimmedName + "'.");
+        }
+        return "redirect:/blending";
+    }
+
+    @PostMapping("/blending/buyers/delete")
+    public String deleteBuyer(@RequestParam Long id, HttpSession session, RedirectAttributes ra) {
+        String username = (String) session.getAttribute("username");
+        Admin admin = (username != null) ? adminRepo.findByUsername(username) : null;
+        if (admin == null || !permissionService.hasPermission(admin, "QA_MAKE_BLENDING")) {
+            ra.addFlashAttribute("error", "You don't have permission to manage buyers.");
+            return "redirect:/blending";
+        }
+        Optional<Buyer> buyerOpt = buyerRepo.findById(id);
+        if (buyerOpt.isEmpty()) {
+            ra.addFlashAttribute("error", "Buyer not found.");
+            return "redirect:/blending";
+        }
+        String deletedName = buyerOpt.get().getName();
+        buyerRepo.deleteById(id);
+        ra.addFlashAttribute("success", "Buyer '" + deletedName + "' deleted.");
+        return "redirect:/blending";
+    }
     @GetMapping("/blending/dispatch-note/{id}")
     public String showDispatchNote(@PathVariable Long id, HttpSession session, RedirectAttributes ra, Model model) {
         String username = (String) session.getAttribute("username");
@@ -592,8 +733,27 @@ public class BlendingController {
         }
         Blending blend = blendingRepo.findById(id).orElseThrow();
 
-        // Default 10kg-increment package split — user can adjust in the template before printing.
-        double totalQty = blend.getQuantity() != null ? blend.getQuantity() : 0.0;
+        // Distribute package split according to the invoice's target total weight (proportional to this grade's share),
+        // falling back to the actual blended quantity if no target weight is set.
+        double actualGradeQty = blend.getQuantity() != null ? blend.getQuantity() : 0.0;
+        List<Blending> invoiceLines = (blend.getInvoiceNumber() != null && !blend.getInvoiceNumber().isBlank())
+                ? blendingRepo.findByInvoiceNumber(blend.getInvoiceNumber())
+                : List.of(blend);
+        Double targetTotalWeight = blend.getTargetTotalWeight();
+        if (targetTotalWeight == null || targetTotalWeight <= 0) {
+            targetTotalWeight = invoiceLines.stream()
+                    .map(Blending::getTargetTotalWeight)
+                    .filter(w -> w != null && w > 0)
+                    .findFirst()
+                    .orElse(null);
+        }
+        double invoiceActualTotal = invoiceLines.stream()
+                .mapToDouble(b -> b.getQuantity() != null ? b.getQuantity() : 0.0)
+                .sum();
+        double totalQty = (targetTotalWeight != null && targetTotalWeight > 0 && invoiceActualTotal > 0)
+                ? Math.round((targetTotalWeight * (actualGradeQty / invoiceActualTotal)) * 100.0) / 100.0
+                : actualGradeQty;
+
         List<Double> defaultPackages = new ArrayList<>();
         double remaining = totalQty;
         while (remaining > 10.0) {
@@ -610,6 +770,7 @@ public class BlendingController {
         String qrCode = QRGenerator.generateQRBase64(traceUrl, 300, 300);
 
         model.addAttribute("blend", blend);
+        model.addAttribute("dispatchQty", totalQty);
         model.addAttribute("defaultPackages", defaultPackages);
         model.addAttribute("tareWeight", 1.700);
         model.addAttribute("qrCode", qrCode);

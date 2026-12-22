@@ -31,6 +31,7 @@ import com.lumileaf.lumi.service.ContributionService;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import com.lumileaf.lumi.util.BatchIdUtils;
 import com.lumileaf.qrcode.QRGenerator;
 import org.springframework.beans.factory.annotation.Value;
 import com.lumileaf.lumi.model.Admin;
@@ -86,6 +87,7 @@ public class ProductionController {
         }
 
         lot.setOp1(Math.max(0.0, roundToTwoDecimals(nz(lot.getOp1()) - nz(rejectedBatch.getOp1()))));
+        lot.setOp(Math.max(0.0, roundToTwoDecimals(nz(lot.getOp()) - nz(rejectedBatch.getOp()))));
         lot.setOpa(Math.max(0.0, roundToTwoDecimals(nz(lot.getOpa()) - nz(rejectedBatch.getOpa()))));
         lot.setBop1(Math.max(0.0, roundToTwoDecimals(nz(lot.getBop1()) - nz(rejectedBatch.getBop1()))));
         lot.setPekoe(Math.max(0.0, roundToTwoDecimals(nz(lot.getPekoe()) - nz(rejectedBatch.getPekoe()))));
@@ -573,7 +575,7 @@ public class ProductionController {
                 lot = new StockProduction();
                 lot.setCreatedDate(LocalDate.now());
                 lot.setLotNumber(targetLotNumber);
-                lot.setOp1(0.0); lot.setOpa(0.0); lot.setBop1(0.0); lot.setPekoe(0.0);
+                lot.setOp1(0.0); lot.setOp(0.0); lot.setOpa(0.0); lot.setBop1(0.0); lot.setPekoe(0.0);
                 lot.setBop(0.0); lot.setBopf(0.0); lot.setEb(0.0); lot.setFfsp(0.0);
                 lot.setFfexs(0.0); lot.setBop1A(0.0); lot.setDust(0.0); lot.setBm(0.0); lot.setBp(0.0);
                 lot.setRefusedTea(0.0);
@@ -581,11 +583,12 @@ public class ProductionController {
             }
 
             double addedActual = 0;
-            double addOp1 = 0, addOpa = 0, addBop1 = 0, addPekoe = 0, addBop = 0, addBopf = 0;
+            double addOp1 = 0, addOp = 0, addOpa = 0, addBop1 = 0, addPekoe = 0, addBop = 0, addBopf = 0;
             double addEb = 0, addFfsp = 0, addFfexs = 0, addBop1a = 0, addDust = 0, addBm = 0, addBp = 0, addRefuse = 0;
 
             for (ProductionBatch b : batches) {
                 addOp1 += nz(b.getOp1());
+                addOp += nz(b.getOp());
                 addOpa += nz(b.getOpa());
                 addBop1 += nz(b.getBop1());
                 addPekoe += nz(b.getPekoe());
@@ -603,6 +606,7 @@ public class ProductionController {
             }
 
             lot.setOp1(roundToTwoDecimals(nz(lot.getOp1()) + addOp1));
+            lot.setOp(roundToTwoDecimals(nz(lot.getOp()) + addOp));
             lot.setOpa(roundToTwoDecimals(nz(lot.getOpa()) + addOpa));
             lot.setBop1(roundToTwoDecimals(nz(lot.getBop1()) + addBop1));
             lot.setPekoe(roundToTwoDecimals(nz(lot.getPekoe()) + addPekoe));
@@ -708,6 +712,7 @@ public class ProductionController {
 
         List<ProductionBatch> allBatches = productionRepo.findAll();
         Map<Long, List<ProductionBatch>> lotBatchesMap = new HashMap<>();
+        Map<Long, Boolean> greenTeaMap = new HashMap<>();
         for (StockProduction lot : allLots) {
             List<ProductionBatch> linked = productionRepo.findAllByStockProductionId(lot.getId()).stream()
                     .filter(b -> !"REJECTED".equals(b.getStatus()))
@@ -721,10 +726,14 @@ public class ProductionController {
                         .collect(Collectors.toList());
             }
             lotBatchesMap.put(lot.getId(), linked);
+            boolean isGt = BatchIdUtils.isGreenTea(lot.getLotNumber())
+                    || linked.stream().anyMatch(b -> BatchIdUtils.isGreenTea(b.getLotNumber()) || BatchIdUtils.isGreenTea(b.getProductionId()));
+            greenTeaMap.put(lot.getId(), isGt);
         }
 
         model.addAttribute("consolidatedLots", allLots);
         model.addAttribute("lotBatchesMap", lotBatchesMap);
+        model.addAttribute("greenTeaMap", greenTeaMap);
         return "stock_production";
     }
 
@@ -741,6 +750,7 @@ public class ProductionController {
 
             Context context = new Context();
             context.setVariable("lot", lot);
+            context.setVariable("isGreenTea", BatchIdUtils.isGreenTea(lot.getLotNumber()));
             context.setVariable("title", "ORGANICS STOCK BALANCE REPORT");
 
             String htmlContent = templateEngine.process("pdf_stock_report", context);
@@ -1116,6 +1126,7 @@ public class ProductionController {
         double ceiling = nz(existing.getTotal());
 
         double newOp1 = roundToTwoDecimals(nz(existing.getOp1()) + nz(editedStock.getOp1()));
+        double newOp = roundToTwoDecimals(nz(existing.getOp()) + nz(editedStock.getOp()));
         double newOpa = roundToTwoDecimals(nz(existing.getOpa()) + nz(editedStock.getOpa()));
         double newBop1 = roundToTwoDecimals(nz(existing.getBop1()) + nz(editedStock.getBop1()));
         double newPekoe = roundToTwoDecimals(nz(existing.getPekoe()) + nz(editedStock.getPekoe()));
@@ -1130,7 +1141,7 @@ public class ProductionController {
         double newBp = roundToTwoDecimals(nz(existing.getBp()) + nz(editedStock.getBp()));
         double newRefused = roundToTwoDecimals(nz(existing.getRefusedTea()) + nz(editedStock.getRefusedTea()));
 
-        double newGradeSum = roundToTwoDecimals(newOp1 + newOpa + newBop1 + newPekoe + newBop + newBopf +
+        double newGradeSum = roundToTwoDecimals(newOp1 + newOp + newOpa + newBop1 + newPekoe + newBop + newBopf +
                 newEb + newFfsp + newFfexs + newBop1A + newDust + newBm + newBp + newRefused);
 
         if (ceiling > 0 && newGradeSum > ceiling) {
@@ -1139,6 +1150,7 @@ public class ProductionController {
         }
 
         existing.setOp1(newOp1);
+        existing.setOp(newOp);
         existing.setOpa(newOpa);
         existing.setBop1(newBop1);
         existing.setPekoe(newPekoe);

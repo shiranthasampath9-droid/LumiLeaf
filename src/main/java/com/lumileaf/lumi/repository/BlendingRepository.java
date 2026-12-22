@@ -44,6 +44,12 @@ public interface BlendingRepository extends JpaRepository<Blending, Long> {
             "AND UPPER(b.status) LIKE 'APPROV%'")
     Double sumQuantityByBatchAndGrade(@Param("batchNo") String batchNo, @Param("grade") String grade);
 
+    @Query("SELECT COALESCE(SUM(b.quantity), 0.0) FROM Blending b WHERE b.batchNumber = :batchNo " +
+            "AND UPPER(TRIM(b.grade)) = UPPER(TRIM(:grade)) " +
+            "AND (b.stockDeducted IS NULL OR b.stockDeducted = false) " +
+            "AND UPPER(b.status) LIKE 'APPROV%'")
+    Double sumUndeductedApprovedQuantityByBatchAndGrade(@Param("batchNo") String batchNo, @Param("grade") String grade);
+
     @Query("SELECT DISTINCT b.blendingNumber FROM Blending b WHERE UPPER(TRIM(b.grade)) = UPPER(TRIM(:grade)) AND b.blendingNumber IS NOT NULL")
     List<String> findDistinctBlendingNumbersByGrade(@Param("grade") String grade);
 

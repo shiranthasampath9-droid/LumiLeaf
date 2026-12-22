@@ -218,7 +218,7 @@
 <body>
 
 <div class="controls-card no-print">
-    <h5 class="fw-bold mb-3">Package Split — <span th:text="${blend.grade}"></span> (<span th:text="${blend.quantity}"></span> kg total)</h5>
+    <h5 class="fw-bold mb-3">Package Split — <span th:text="${blend.grade}"></span> (<span th:text="${dispatchQty}"></span> kg total)</h5>
     <div id="packageList"></div>
     <button type="button" class="btn btn-sm btn-outline-success mt-2" onclick="addPackage()"><i class="fas fa-plus"></i> Add Package</button>
     <hr>
@@ -231,7 +231,7 @@
 <div class="label-sheet" id="labelSheet"></div>
 
 <script th:inline="javascript">
-    const totalQty = /*[[${blend.quantity}]]*/ 0;
+    const totalQty = /*[[${dispatchQty}]]*/ 0;
     const grade = /*[[${blend.grade}]]*/ '';
     const invoiceNumber = /*[[${blend.invoiceNumber}]]*/ '';
     const lotNumber = /*[[${blend.batchNumber}]]*/ '';

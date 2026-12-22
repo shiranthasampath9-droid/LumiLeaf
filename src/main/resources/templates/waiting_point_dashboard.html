@@ -73,6 +73,13 @@
         .no-records-message { text-align: center; padding: 40px; color: #64748b; font-size: 1.1rem; }
         .form-select, .form-control { border-radius: 8px; border-color: #e2e8f0; padding: 10px 14px; }
         .form-select:focus, .form-control:focus { border-color: #26523c; box-shadow: 0 0 0 0.2rem rgba(38, 82, 60, 0.15); }
+        .custom-batch-card { background: #ffffff; border: 2px solid #bbf7d0; border-radius: 16px; padding: 20px; margin-bottom: 24px; box-shadow: 0 4px 12px rgba(22, 101, 52, 0.06); }
+        .long-withering-block { background-color: #ffffff; border-radius: 16px; border: 2px solid #fde68a; padding: 20px; margin-bottom: 24px; box-shadow: 0 4px 12px rgba(217, 119, 6, 0.08); }
+        .btn-long-withering { background-color: #d97706; color: white; font-weight: 600; border: none; border-radius: 8px; transition: all 0.2s; }
+        .btn-long-withering:hover { background-color: #b45309; color: white; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(217, 119, 6, 0.25); }
+        .farmer-dropdown-menu { width: 320px; max-height: 280px; overflow-y: auto; padding: 10px; }
+        tr.row-selected { background-color: #f0fdf4 !important; }
+        tr.lw-row-selected { background-color: #fffbeb !important; }
     </style>
     <div th:replace="~{fragments/pwa-head :: pwaHead}"></div>
     <div th:if="${session.impersonating}"
@@ -198,9 +205,131 @@
             </div>
         </div>
 
+        <!-- Saved Long Withering Records (visible whenever any exist, even if Pending is empty) -->
+        <div th:if="${longWitheringRecords != null and !#lists.isEmpty(longWitheringRecords)}" class="long-withering-block">
+            <div class="inventory-header">
+                <div class="inventory-title">
+                    <i class="bi bi-hourglass-split text-warning"></i>
+                    <span>Long Withering</span>
+                    <span class="badge-inventory" style="background-color:#fef3c7; color:#92400e;"
+                          th:text="${#lists.size(longWitheringRecords) + ' record(s) • ' + longWitheringTotalWeight + ' kg'}">0 record(s) • 0.00 kg</span>
+                </div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="badge-inventory" style="background-color:#fffbeb; color:#92400e; border:1px solid #fde68a;" id="lwSelectionBadge">0 selected • 0.00 kg</span>
+                    <button type="button" id="processLongWitheringBtn" class="btn btn-sm btn-outline-warning text-dark fw-semibold px-3 py-2">
+                        <i class="bi bi-arrow-down-circle me-1"></i> Move to Pending
+                    </button>
+                    <button type="button" id="finalizeLongWitheringBtn" class="btn btn-sm btn-process px-3 py-2">
+                        <i class="bi bi-check-circle-fill me-1"></i> Finalize Selected
+                    </button>
+                </div>
+            </div>
+            <div class="text-muted small mb-3">
+                <i class="bi bi-info-circle text-warning me-1"></i>
+                Select Long Withering records to <strong>Finalize</strong> them directly with their saved Batch &amp; Lot IDs, or <strong>Move to Pending</strong> to combine/reassign them with today's batches.
+            </div>
+            <div class="table-responsive">
+                <table class="table table-borderless table-custom align-middle mb-0">
+                    <thead>
+                    <tr>
+                        <th style="width: 4%;"><input type="checkbox" class="form-check-input lw-select-all" title="Select all Long Withering records"></th>
+                        <th style="width: 12%;">Arrival Date</th>
+                        <th style="width: 20%;">Farmer</th>
+                        <th style="width: 10%;">Section</th>
+                        <th style="width: 8%;">Gross</th>
+                        <th style="width: 6%;">Bags</th>
+                        <th style="width: 8%;">Net</th>
+                        <th style="width: 12%;">Batch ID</th>
+                        <th style="width: 12%;">Lot Number</th>
+                        <th style="width: 8%;">Status</th>
+                    </tr>
+                    </thead>
+                    <tbody id="longWitheringBody">
+                    <tr th:each="r : ${longWitheringRecords}">
+                        <td><input type="checkbox" class="form-check-input lw-select-cb" th:attr="data-id=${r.id}, data-weight=${r.weight != null ? r.weight : 0}"></td>
+                        <td><input type="date" class="form-control form-control-sm" th:value="${r.date}" readonly style="background-color: #fffbeb;"></td>
+                        <td>
+                            <span class="farmer-id-badge" style="background-color:#fef3c7; color:#92400e;" th:text="${r.supplierId}"></span>
+                            <span class="small text-muted ms-1" th:if="${r.supplierName != null and r.supplierName != ''}" th:text="${r.supplierName}"></span>
+                        </td>
+                        <td><span class="text-muted" th:text="${#strings.equalsIgnoreCase(r.section, 'Farmer Group') ? 'LOTFA' : r.section}"></span></td>
+                        <td><span th:text="${r.grossWeight}"></span></td>
+                        <td><span th:text="${r.bags}"></span></td>
+                        <td><strong th:text="${r.weight}" class="fs-6"></strong></td>
+                        <td>
+                            <span th:if="${r.batchId != null and r.batchId != ''}" class="badge bg-light text-dark border font-monospace" th:text="${r.batchId}"></span>
+                            <span th:unless="${r.batchId != null and r.batchId != ''}" class="text-muted small">—</span>
+                        </td>
+                        <td>
+                            <span th:if="${r.lotNumber != null and r.lotNumber != ''}" class="badge bg-light text-dark border font-monospace" th:text="${r.lotNumber}"></span>
+                            <span th:unless="${r.lotNumber != null and r.lotNumber != ''}" class="text-muted small">—</span>
+                        </td>
+                        <td><span class="badge" style="background-color:#fef3c7; color:#92400e; border:1px solid #fde68a;">Long Withering</span></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
         <!-- Amigos Section -->
         <div th:if="${!#lists.isEmpty(records)}" class="row">
             <div class="col-12">
+
+                <!-- Custom Green Tea Batch & Farmer ID Selector -->
+                <div class="custom-batch-card">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                        <div class="inventory-title">
+                            <i class="bi bi-funnel-fill text-success"></i>
+                            <span>Custom Green Tea Batch (Cross-Section)</span>
+                            <span class="badge-inventory" id="customSelectionBadge">0 selected • 0.00 kg</span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <button type="button" class="btn btn-sm btn-long-withering px-3" id="setLongWitheringBtn">
+                                <i class="bi bi-hourglass-split me-1"></i> Set to Long Withering
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="clearCustomSelectionBtn">
+                                <i class="bi bi-x-circle me-1"></i>Clear Selection
+                            </button>
+                        </div>
+                    </div>
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-4">
+                            <div class="dropdown">
+                                <button class="btn btn-outline-success w-100 d-flex justify-content-between align-items-center dropdown-toggle"
+                                        type="button" id="farmerIdDropdownBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">
+                                    <span><i class="bi bi-person-check me-1"></i> Select Farmer IDs (e.g. 10080...)</span>
+                                </button>
+                                <div class="dropdown-menu farmer-dropdown-menu shadow" aria-labelledby="farmerIdDropdownBtn">
+                                    <input type="text" class="form-control form-control-sm mb-2" id="farmerDropdownSearch" placeholder="Search Farmer ID or name..." autocomplete="off">
+                                    <div id="farmerDropdownList">
+                                        <div th:each="f : ${pendingFarmers}" class="form-check py-1 farmer-dropdown-item"
+                                             th:attr="data-search=${f.supplierId + ' ' + f.supplierName + ' ' + f.section}">
+                                            <input class="form-check-input farmer-dropdown-cb" type="checkbox"
+                                                   th:id="${'fdd_' + f.supplierId}" th:value="${f.supplierId}">
+                                            <label class="form-check-label small d-flex justify-content-between w-100" th:for="${'fdd_' + f.supplierId}">
+                                                <span><strong th:text="${f.supplierId}"></strong> <span class="text-muted" th:text="${f.supplierName != '' ? '— ' + f.supplierName : ''}"></span></span>
+                                                <span class="badge bg-light text-dark border ms-1" th:text="${f.section}"></span>
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-3">
+                            <input type="text" id="customBatchIdInput" class="form-control form-control-sm font-monospace"
+                                   placeholder="Batch ID (e.g. 140/1/GT1)" autocomplete="off">
+                        </div>
+                        <div class="col-md-2">
+                            <input type="text" id="customLotNumberInput" class="form-control form-control-sm font-monospace"
+                                   placeholder="Lot (optional)" autocomplete="off">
+                        </div>
+                        <div class="col-md-3">
+                            <button type="button" id="createCustomBatchBtn" class="btn btn-process w-100 btn-sm py-2">
+                                <i class="bi bi-send-check-fill me-1"></i> Create Batch &amp; Send to Withering
+                            </button>
+                        </div>
+                    </div>
+                </div>
 
                 <div class="inventory-block">
                     <div class="inventory-header">
@@ -215,9 +344,10 @@
                         <table class="table table-borderless table-custom align-middle mb-0">
                             <thead>
                             <tr>
+                                <th style="width: 4%;"><input type="checkbox" class="form-check-input section-select-all" data-target="amigosBody" title="Select all Amigos"></th>
                                 <th style="width: 12%;">Date</th>
                                 <th style="width: 10%;">Farmer ID</th>
-                                <th style="width: 28%;">Route</th>
+                                <th style="width: 24%;">Route</th>
                                 <th style="width: 10%;">Gross</th>
                                 <th style="width: 6%;">Bags</th>
                                 <th style="width: 10%;">Net</th>
@@ -226,7 +356,9 @@
                             </tr>
                             </thead>
                             <tbody id="amigosBody">
-                            <tr th:each="r : ${records}" th:if="${#strings.equalsIgnoreCase(r.section, 'Amigos')}">
+                            <tr th:each="r : ${records}" th:if="${#strings.equalsIgnoreCase(r.section, 'Amigos')}"
+                                th:attr="data-has-batch=${r.batchId != null and r.batchId != ''}">
+                                <td><input type="checkbox" class="form-check-input row-select-cb" th:attr="data-id=${r.id}, data-supplier-id=${r.supplierId}, data-weight=${r.weight != null ? r.weight : 0}"></td>
                                 <td><input type="date" class="form-control form-control-sm" th:value="${r.date}" readonly style="background-color: #f8fafc;"></td>
                                 <td><span class="farmer-id-badge" th:text="${r.supplierId}"></span></td>
                                 <td><span class="text-muted" th:text="${r.section}"></span></td>
@@ -261,9 +393,10 @@
                         <table class="table table-borderless table-custom align-middle mb-0">
                             <thead>
                             <tr>
+                                <th style="width: 4%;"><input type="checkbox" class="form-check-input section-select-all" data-target="estateBody" title="Select all Estate"></th>
                                 <th style="width: 12%;">Date</th>
                                 <th style="width: 10%;">Farmer ID</th>
-                                <th style="width: 28%;">Route</th>
+                                <th style="width: 24%;">Route</th>
                                 <th style="width: 10%;">Gross</th>
                                 <th style="width: 6%;">Bags</th>
                                 <th style="width: 10%;">Net</th>
@@ -272,7 +405,9 @@
                             </tr>
                             </thead>
                             <tbody id="estateBody">
-                            <tr th:each="r : ${records}" th:if="${#strings.equalsIgnoreCase(r.section, 'Estate')}">
+                            <tr th:each="r : ${records}" th:if="${#strings.equalsIgnoreCase(r.section, 'Estate')}"
+                                th:attr="data-has-batch=${r.batchId != null and r.batchId != ''}">
+                                <td><input type="checkbox" class="form-check-input row-select-cb" th:attr="data-id=${r.id}, data-supplier-id=${r.supplierId}, data-weight=${r.weight != null ? r.weight : 0}"></td>
                                 <td><input type="date" class="form-control form-control-sm" th:value="${r.date}" readonly style="background-color: #f8fafc;"></td>
                                 <td><span class="farmer-id-badge" style="background-color: #fee2e2; color: #991b1b;" th:text="${r.supplierId}"></span></td>
                                 <td><span class="text-muted" th:text="${r.section}"></span></td>
@@ -307,9 +442,10 @@
                         <table class="table table-borderless table-custom align-middle mb-0">
                             <thead>
                             <tr>
+                                <th style="width: 4%;"><input type="checkbox" class="form-check-input section-select-all" data-target="lotfaBody" title="Select all LOTFA"></th>
                                 <th style="width: 12%;">Date</th>
                                 <th style="width: 10%;">Farmer ID</th>
-                                <th style="width: 28%;">Route</th>
+                                <th style="width: 24%;">Route</th>
                                 <th style="width: 10%;">Gross</th>
                                 <th style="width: 6%;">Bags</th>
                                 <th style="width: 10%;">Net</th>
@@ -318,7 +454,9 @@
                             </tr>
                             </thead>
                             <tbody id="lotfaBody">
-                            <tr th:each="r : ${records}" th:if="${#strings.equalsIgnoreCase(r.section, 'Farmer Group')}">
+                            <tr th:each="r : ${records}" th:if="${#strings.equalsIgnoreCase(r.section, 'Farmer Group')}"
+                                th:attr="data-has-batch=${r.batchId != null and r.batchId != ''}">
+                                <td><input type="checkbox" class="form-check-input row-select-cb" th:attr="data-id=${r.id}, data-supplier-id=${r.supplierId}, data-weight=${r.weight != null ? r.weight : 0}"></td>
                                 <td><input type="date" class="form-control form-control-sm" th:value="${r.date}" readonly style="background-color: #f8fafc;"></td>
                                 <td><span class="farmer-id-badge" style="background-color: #f3e8ff; color: #6b21a8;" th:text="${r.supplierId}"></span></td>
                                 <td><span class="text-muted" th:text="${r.section}"></span></td>
@@ -356,10 +494,96 @@
         <input type="hidden" name="customOfficerName" id="uploadCustomOfficerName">
     </form>
 
+    <form id="customBatchForm" th:action="@{/api/waiting/create-custom-batch}" method="post" autocomplete="off">
+        <input type="hidden" name="customBatchId" id="hiddenCustomBatchId">
+        <input type="hidden" name="customLotNumber" id="hiddenCustomLotNumber">
+        <input type="hidden" name="officerSelect" id="hiddenCustomOfficerSelect">
+        <input type="hidden" name="customOfficerName" id="hiddenCustomOfficerName">
+        <div id="hiddenSelectedRecordIds"></div>
+    </form>
+
+    <form id="longWitheringForm" th:action="@{/api/waiting/set-long-withering}" method="post" autocomplete="off">
+        <input type="hidden" name="batchId" id="hiddenLwBatchId">
+        <input type="hidden" name="lotNumber" id="hiddenLwLotNumber">
+        <input type="hidden" name="officerSelect" id="hiddenLwOfficerSelect">
+        <input type="hidden" name="customOfficerName" id="hiddenLwOfficerName">
+        <div id="hiddenLongWitheringIds"></div>
+    </form>
+
+    <form id="processLongWitheringForm" th:action="@{/api/waiting/process-long-withering}" method="post" autocomplete="off">
+        <input type="hidden" name="officerSelect" id="hiddenProcessLwOfficerSelect">
+        <input type="hidden" name="customOfficerName" id="hiddenProcessLwOfficerName">
+        <div id="hiddenProcessLongWitheringIds"></div>
+    </form>
+
+    <form id="finalizeLongWitheringForm" th:action="@{/api/waiting/finalize-long-withering}" method="post" autocomplete="off">
+        <input type="hidden" name="officerSelect" id="hiddenFinalizeLwOfficerSelect">
+        <input type="hidden" name="customOfficerName" id="hiddenFinalizeLwOfficerName">
+        <div id="hiddenFinalizeLongWitheringIds"></div>
+    </form>
+
 </div>
 
+<script th:inline="javascript">
+    const USED_BATCH_IDS = new Set((/*[[${usedBatchIds}]]*/ [] || []).map(s => String(s).trim().toLowerCase()));
+</script>
 <script>
     let isFinalizing = false;
+
+    function stripSectionSuffix(raw) {
+        return (raw || "").replace(/\s*\([^)]*\)\s*$/, "").trim();
+    }
+
+    function suggestLotFromBatch(batchVal) {
+        var b = stripSectionSuffix(batchVal);
+        if (!b) return "";
+        var mSlash = b.match(/^(\d+)\/\d+\/([A-Za-z][A-Za-z0-9_-]*)$/);
+        if (mSlash) return mSlash[1] + "/" + mSlash[2];
+        var mTwo = b.match(/^(\d+)\/([A-Za-z][A-Za-z0-9_-]*)$/);
+        if (mTwo) return b;
+        var mNum = b.match(/^(\d+)$/);
+        if (mNum) return mNum[1] + "-";
+        return "";
+    }
+
+    function validateBatchLotMatchJS(batchVal, lotVal) {
+        var b = stripSectionSuffix(batchVal);
+        var l = stripSectionSuffix(lotVal);
+        if (!b || !l) return null;
+
+        var bNumMatch = b.match(/^(\d+)/);
+        var lNumMatch = l.match(/^(\d+)/);
+        if (bNumMatch && lNumMatch && bNumMatch[1] !== lNumMatch[1]) {
+            return "Batch ID base number (" + bNumMatch[1] + ") does not match Lot Number (" + lNumMatch[1] + ").";
+        }
+
+        var bParts = b.split(/[/-]/);
+        var lParts = l.split(/[/-]/);
+        var bLast = (bParts[bParts.length - 1] || "").trim().match(/^([A-Za-z]+)/);
+        var lLast = (lParts[lParts.length - 1] || "").trim().match(/^([A-Za-z]+)/);
+        if (bLast && lLast && bLast[1].toUpperCase() !== lLast[1].toUpperCase()) {
+            return "Batch ID code (" + bLast[1].toUpperCase() + ") does not match Lot Number code (" + lLast[1].toUpperCase() + ").";
+        }
+        return null;
+    }
+
+    function isDuplicateBatchJS(fullBatchId) {
+        return !!fullBatchId && USED_BATCH_IDS.has(fullBatchId.trim().toLowerCase());
+    }
+
+    function bindBatchLotAutoFill(batchEl, lotEl) {
+        if (!batchEl || !lotEl) return;
+        lotEl.addEventListener("input", function () {
+            lotEl.dataset.autoFilled = "false";
+        });
+        batchEl.addEventListener("input", function () {
+            var canAutoFill = !lotEl.value.trim() || lotEl.dataset.autoFilled === "true";
+            if (!canAutoFill) return;
+            var suggested = suggestLotFromBatch(batchEl.value);
+            lotEl.value = suggested;
+            lotEl.dataset.autoFilled = suggested ? "true" : "false";
+        });
+    }
 
     // Handles the Finalize Button logic with SweetAlert
     function preventDoubleFinal(event) {
@@ -398,9 +622,10 @@
         }
     }
 
-    function sectionHasPendingRecords(bodyId) {
+    function sectionNeedsBatchInputs(bodyId) {
         var body = document.getElementById(bodyId);
-        return !!body && body.querySelectorAll("tr").length > 0;
+        if (!body) return false;
+        return body.querySelectorAll('tr[data-has-batch="false"]').length > 0;
     }
 
     // Calculates form validity SILENTLY so no ugly red borders appear on load.
@@ -430,36 +655,63 @@
 
         // Batch/Lot checks
         var sections = [
-            { name: "Amigos", body: "amigosBody", batch: "amigosBatch", lot: "amigosLot" },
-            { name: "Estate", body: "estateBody", batch: "estateBatch", lot: "estateLot" },
-            { name: "LOTFA",  body: "lotfaBody",  batch: "lotfaBatch",  lot: "lotfaLot"  }
+            { name: "Amigos", body: "amigosBody", batch: "amigosBatch", lot: "amigosLot", suffix: " ( Amigos )" },
+            { name: "Estate", body: "estateBody", batch: "estateBatch", lot: "estateLot", suffix: " ( Estate )" },
+            { name: "LOTFA",  body: "lotfaBody",  batch: "lotfaBatch",  lot: "lotfaLot",  suffix: " ( Farmer Group )" }
         ];
 
+        var batchErrors = [];
         sections.forEach(function (section) {
-            if (!sectionHasPendingRecords(section.body)) return;
+            if (!sectionNeedsBatchInputs(section.body)) return;
             var batchInput = document.getElementById(section.batch);
             var lotInput = document.getElementById(section.lot);
+            var bVal = batchInput ? batchInput.value.trim() : "";
+            var lVal = lotInput ? lotInput.value.trim() : "";
 
-            if (!batchInput || !batchInput.value.trim()) missing.push(section.name + " Batch");
-            if (!lotInput || !lotInput.value.trim()) missing.push(section.name + " Lot");
+            if (!bVal) missing.push(section.name + " Batch");
+            if (!lVal) missing.push(section.name + " Lot");
+
+            if (bVal && lVal) {
+                var mismatch = validateBatchLotMatchJS(bVal, lVal);
+                if (mismatch) batchErrors.push(section.name + ": " + mismatch);
+            }
+            if (bVal && isDuplicateBatchJS(bVal + section.suffix)) {
+                batchErrors.push(section.name + ': Batch ID "' + bVal + section.suffix + '" has already been finalized.');
+            }
         });
 
-        if (missing.length > 0) isValid = false;
+        if (missing.length > 0 || batchErrors.length > 0) isValid = false;
 
         // Update silent status text at bottom
         if (finalizeStatus) {
-            finalizeStatus.textContent = isValid ? "✅ Ready to finalize" : "Pending Fields: " + missing.join(", ");
+            if (isValid) {
+                finalizeStatus.textContent = "✅ Ready to finalize";
+            } else if (batchErrors.length > 0) {
+                finalizeStatus.textContent = "⚠️ " + batchErrors[0];
+            } else {
+                finalizeStatus.textContent = "Pending Fields: " + missing.join(", ");
+            }
         }
 
         // Fire SweetAlert if triggered by button click
         if (showWarning && !isValid) {
-            Swal.fire({
-                icon: 'warning',
-                title: 'Missing Information',
-                text: 'Please complete the following: ' + missing.join(", "),
-                confirmButtonColor: '#26523c',
-                confirmButtonText: 'Got it'
-            });
+            if (missing.length > 0) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Missing Information',
+                    text: 'Please complete the following: ' + missing.join(", "),
+                    confirmButtonColor: '#26523c',
+                    confirmButtonText: 'Got it'
+                });
+            } else {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Batch / Lot Validation Error',
+                    text: batchErrors.join(" "),
+                    confirmButtonColor: '#26523c',
+                    confirmButtonText: 'Fix It'
+                });
+            }
         }
 
         return isValid;
@@ -477,6 +729,11 @@
         var el = document.getElementById(id);
         if (el) el.addEventListener("input", () => updateValidationState(false));
     });
+
+    bindBatchLotAutoFill(document.getElementById("amigosBatch"), document.getElementById("amigosLot"));
+    bindBatchLotAutoFill(document.getElementById("estateBatch"), document.getElementById("estateLot"));
+    bindBatchLotAutoFill(document.getElementById("lotfaBatch"), document.getElementById("lotfaLot"));
+    bindBatchLotAutoFill(document.getElementById("customBatchIdInput"), document.getElementById("customLotNumberInput"));
 
     // Upload Form Intercept - Uses SweetAlert for file and officer checks
     document.getElementById("uploadForm").addEventListener("submit", function(e) {
@@ -568,6 +825,397 @@
         }
 
         updateValidationState(false);
+        clearAllCustomSelections();
+        clearAllLongWitheringSelections();
+    }
+
+    function refreshCustomSelectionUI() {
+        var rowCbs = document.querySelectorAll(".row-select-cb");
+        var count = 0;
+        var totalWeight = 0;
+        var selectedBySupplier = {};
+        var totalBySupplier = {};
+
+        rowCbs.forEach(function (cb) {
+            var sid = cb.getAttribute("data-supplier-id") || "";
+            totalBySupplier[sid] = (totalBySupplier[sid] || 0) + 1;
+            var tr = cb.closest("tr");
+            if (cb.checked) {
+                count++;
+                totalWeight += parseFloat(cb.getAttribute("data-weight") || "0");
+                selectedBySupplier[sid] = (selectedBySupplier[sid] || 0) + 1;
+                if (tr) tr.classList.add("row-selected");
+            } else {
+                if (tr) tr.classList.remove("row-selected");
+            }
+        });
+
+        var badge = document.getElementById("customSelectionBadge");
+        if (badge) {
+            badge.textContent = count + " selected • " + totalWeight.toFixed(2) + " kg";
+        }
+
+        document.querySelectorAll(".farmer-dropdown-cb").forEach(function (fcb) {
+            var sid = fcb.value;
+            var tot = totalBySupplier[sid] || 0;
+            var sel = selectedBySupplier[sid] || 0;
+            fcb.checked = tot > 0 && sel === tot;
+            fcb.indeterminate = sel > 0 && sel < tot;
+        });
+
+        document.querySelectorAll(".section-select-all").forEach(function (scb) {
+            var tbody = document.getElementById(scb.getAttribute("data-target"));
+            if (!tbody) return;
+            var boxes = tbody.querySelectorAll(".row-select-cb");
+            var checkedCount = 0;
+            boxes.forEach(function (b) { if (b.checked) checkedCount++; });
+            scb.checked = boxes.length > 0 && checkedCount === boxes.length;
+            scb.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+        });
+    }
+
+    function clearAllCustomSelections() {
+        document.querySelectorAll(".row-select-cb, .section-select-all, .farmer-dropdown-cb").forEach(function (cb) {
+            cb.checked = false;
+            cb.indeterminate = false;
+        });
+        var bInput = document.getElementById("customBatchIdInput");
+        var lInput = document.getElementById("customLotNumberInput");
+        if (bInput) bInput.value = "";
+        if (lInput) lInput.value = "";
+        refreshCustomSelectionUI();
+    }
+
+    function refreshLongWitheringSelectionUI() {
+        var lwCbs = document.querySelectorAll(".lw-select-cb");
+        var count = 0;
+        var totalWeight = 0;
+        lwCbs.forEach(function (cb) {
+            var tr = cb.closest("tr");
+            if (cb.checked) {
+                count++;
+                totalWeight += parseFloat(cb.getAttribute("data-weight") || "0");
+                if (tr) tr.classList.add("lw-row-selected");
+            } else {
+                if (tr) tr.classList.remove("lw-row-selected");
+            }
+        });
+
+        var badge = document.getElementById("lwSelectionBadge");
+        if (badge) {
+            badge.textContent = count + " selected • " + totalWeight.toFixed(2) + " kg";
+        }
+
+        var selectAll = document.querySelector(".lw-select-all");
+        if (selectAll) {
+            selectAll.checked = lwCbs.length > 0 && count === lwCbs.length;
+            selectAll.indeterminate = count > 0 && count < lwCbs.length;
+        }
+    }
+
+    function clearAllLongWitheringSelections() {
+        document.querySelectorAll(".lw-select-cb, .lw-select-all").forEach(function (cb) {
+            cb.checked = false;
+            cb.indeterminate = false;
+        });
+        refreshLongWitheringSelectionUI();
+    }
+
+    document.addEventListener("change", function (e) {
+        if (e.target.classList.contains("row-select-cb")) {
+            refreshCustomSelectionUI();
+        } else if (e.target.classList.contains("section-select-all")) {
+            var tbody = document.getElementById(e.target.getAttribute("data-target"));
+            if (tbody) {
+                tbody.querySelectorAll(".row-select-cb").forEach(function (cb) {
+                    cb.checked = e.target.checked;
+                });
+            }
+            refreshCustomSelectionUI();
+        } else if (e.target.classList.contains("farmer-dropdown-cb")) {
+            var sid = e.target.value;
+            var isChecked = e.target.checked;
+            document.querySelectorAll(".row-select-cb").forEach(function (cb) {
+                if (cb.getAttribute("data-supplier-id") === sid) {
+                    cb.checked = isChecked;
+                }
+            });
+            refreshCustomSelectionUI();
+        } else if (e.target.classList.contains("lw-select-cb")) {
+            refreshLongWitheringSelectionUI();
+        } else if (e.target.classList.contains("lw-select-all")) {
+            document.querySelectorAll(".lw-select-cb").forEach(function (cb) {
+                cb.checked = e.target.checked;
+            });
+            refreshLongWitheringSelectionUI();
+        }
+    });
+
+    var farmerSearch = document.getElementById("farmerDropdownSearch");
+    if (farmerSearch) {
+        farmerSearch.addEventListener("input", function () {
+            var q = this.value.trim().toLowerCase();
+            document.querySelectorAll(".farmer-dropdown-item").forEach(function (item) {
+                var hay = (item.getAttribute("data-search") || "").toLowerCase();
+                item.style.display = hay.indexOf(q) !== -1 ? "" : "none";
+            });
+        });
+    }
+
+    var clearBtn = document.getElementById("clearCustomSelectionBtn");
+    if (clearBtn) {
+        clearBtn.addEventListener("click", clearAllCustomSelections);
+    }
+
+    var setLwBtn = document.getElementById("setLongWitheringBtn");
+    if (setLwBtn) {
+        setLwBtn.addEventListener("click", function () {
+            var selectedIds = [];
+            var totalWeight = 0;
+            document.querySelectorAll(".row-select-cb:checked").forEach(function (cb) {
+                selectedIds.push(cb.getAttribute("data-id"));
+                totalWeight += parseFloat(cb.getAttribute("data-weight") || "0");
+            });
+            if (selectedIds.length === 0) {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'No Rows Selected',
+                    text: 'Please check at least one record using the checkboxes before setting to Long Withering.',
+                    confirmButtonColor: '#26523c'
+                });
+                return;
+            }
+
+            Swal.fire({
+                icon: 'question',
+                title: 'Set to Long Withering',
+                html:
+                    '<p class="small text-muted mb-3">Enter Batch ID and Lot Number for <strong>' +
+                    selectedIds.length + ' record(s) (' + totalWeight.toFixed(2) + ' kg)</strong> before saving to Long Withering.</p>' +
+                    '<input id="swalLwBatchId" class="swal2-input font-monospace" placeholder="Batch ID (e.g. 112 or 140/1/GT1)" autocomplete="off">' +
+                    '<input id="swalLwLotNumber" class="swal2-input font-monospace" placeholder="Lot Number (e.g. 112-3)" autocomplete="off">',
+                showCancelButton: true,
+                confirmButtonColor: '#d97706',
+                cancelButtonColor: '#64748b',
+                confirmButtonText: 'Save to Long Withering',
+                focusConfirm: false,
+                didOpen: function () {
+                    bindBatchLotAutoFill(
+                        document.getElementById("swalLwBatchId"),
+                        document.getElementById("swalLwLotNumber")
+                    );
+                },
+                preConfirm: function () {
+                    var b = (document.getElementById("swalLwBatchId").value || "").trim();
+                    var l = (document.getElementById("swalLwLotNumber").value || "").trim();
+                    if (!b || !l) {
+                        Swal.showValidationMessage("Both Batch ID and Lot Number are required.");
+                        return false;
+                    }
+                    var mismatch = validateBatchLotMatchJS(b, l);
+                    if (mismatch) {
+                        Swal.showValidationMessage(mismatch);
+                        return false;
+                    }
+                    return { batchId: b, lotNumber: l };
+                }
+            }).then(function (result) {
+                if (!result.isConfirmed || !result.value) return;
+
+                document.getElementById("hiddenLwBatchId").value = result.value.batchId;
+                document.getElementById("hiddenLwLotNumber").value = result.value.lotNumber;
+                document.getElementById("hiddenLwOfficerSelect").value = document.getElementById("officerSelect").value;
+                document.getElementById("hiddenLwOfficerName").value = document.getElementById("customOfficerName").value;
+
+                var container = document.getElementById("hiddenLongWitheringIds");
+                container.innerHTML = "";
+                selectedIds.forEach(function (id) {
+                    var inp = document.createElement("input");
+                    inp.type = "hidden";
+                    inp.name = "selectedRecordIds";
+                    inp.value = id;
+                    container.appendChild(inp);
+                });
+
+                setLwBtn.disabled = true;
+                setLwBtn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Saving...';
+                document.getElementById("longWitheringForm").submit();
+            });
+        });
+    }
+
+    var finalizeLwBtn = document.getElementById("finalizeLongWitheringBtn");
+    if (finalizeLwBtn) {
+        finalizeLwBtn.addEventListener("click", function () {
+            var officerSelect = document.getElementById("officerSelect").value;
+            var customOfficerName = document.getElementById("customOfficerName").value;
+            if (!officerSelect) {
+                Swal.fire({ icon: 'warning', title: 'Officer Required', text: 'Please select a Responsible Officer first.', confirmButtonColor: '#26523c' });
+                return;
+            }
+            if (officerSelect === "Other" && (!customOfficerName || customOfficerName.trim() === "")) {
+                Swal.fire({ icon: 'warning', title: 'Officer Name Required', text: 'Please type the custom officer name.', confirmButtonColor: '#26523c' });
+                return;
+            }
+
+            var selectedIds = [];
+            var totalWeight = 0;
+            document.querySelectorAll(".lw-select-cb:checked").forEach(function (cb) {
+                selectedIds.push(cb.getAttribute("data-id"));
+                totalWeight += parseFloat(cb.getAttribute("data-weight") || "0");
+            });
+            if (selectedIds.length === 0) {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'No Long Withering Records Selected',
+                    text: 'Please check at least one Long Withering record to finalize.',
+                    confirmButtonColor: '#26523c'
+                });
+                return;
+            }
+
+            Swal.fire({
+                icon: 'question',
+                title: 'Finalize Long Withering Records?',
+                text: 'Finalize ' + selectedIds.length + ' record(s) (' + totalWeight.toFixed(2) + ' kg) using their saved Batch & Lot IDs and send to Withering Point?',
+                showCancelButton: true,
+                confirmButtonColor: '#26523c',
+                cancelButtonColor: '#64748b',
+                confirmButtonText: 'Yes, Finalize'
+            }).then(function (result) {
+                if (!result.isConfirmed) return;
+
+                document.getElementById("hiddenFinalizeLwOfficerSelect").value = officerSelect;
+                document.getElementById("hiddenFinalizeLwOfficerName").value = customOfficerName;
+
+                var container = document.getElementById("hiddenFinalizeLongWitheringIds");
+                container.innerHTML = "";
+                selectedIds.forEach(function (id) {
+                    var inp = document.createElement("input");
+                    inp.type = "hidden";
+                    inp.name = "selectedLongWitheringIds";
+                    inp.value = id;
+                    container.appendChild(inp);
+                });
+
+                finalizeLwBtn.disabled = true;
+                finalizeLwBtn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Finalizing...';
+                document.getElementById("finalizeLongWitheringForm").submit();
+            });
+        });
+    }
+
+    var processLwBtn = document.getElementById("processLongWitheringBtn");
+    if (processLwBtn) {
+        processLwBtn.addEventListener("click", function () {
+            var selectedIds = [];
+            var totalWeight = 0;
+            document.querySelectorAll(".lw-select-cb:checked").forEach(function (cb) {
+                selectedIds.push(cb.getAttribute("data-id"));
+                totalWeight += parseFloat(cb.getAttribute("data-weight") || "0");
+            });
+            if (selectedIds.length === 0) {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'No Long Withering Records Selected',
+                    text: 'Please check at least one Long Withering record to process.',
+                    confirmButtonColor: '#26523c'
+                });
+                return;
+            }
+
+            Swal.fire({
+                icon: 'question',
+                title: 'Process Long Withering Records?',
+                text: 'Move ' + selectedIds.length + ' record(s) (' + totalWeight.toFixed(2) + ' kg) into the Pending tables so you can finalize them with today\'s batches?',
+                showCancelButton: true,
+                confirmButtonColor: '#26523c',
+                cancelButtonColor: '#64748b',
+                confirmButtonText: 'Yes, Move to Pending'
+            }).then(function (result) {
+                if (!result.isConfirmed) return;
+
+                document.getElementById("hiddenProcessLwOfficerSelect").value = document.getElementById("officerSelect").value;
+                document.getElementById("hiddenProcessLwOfficerName").value = document.getElementById("customOfficerName").value;
+
+                var container = document.getElementById("hiddenProcessLongWitheringIds");
+                container.innerHTML = "";
+                selectedIds.forEach(function (id) {
+                    var inp = document.createElement("input");
+                    inp.type = "hidden";
+                    inp.name = "selectedLongWitheringIds";
+                    inp.value = id;
+                    container.appendChild(inp);
+                });
+
+                processLwBtn.disabled = true;
+                processLwBtn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Moving...';
+                document.getElementById("processLongWitheringForm").submit();
+            });
+        });
+    }
+
+    var createCustomBtn = document.getElementById("createCustomBatchBtn");
+    if (createCustomBtn) {
+        createCustomBtn.addEventListener("click", function () {
+            var officerSelect = document.getElementById("officerSelect").value;
+            var customOfficerName = document.getElementById("customOfficerName").value;
+            if (!officerSelect) {
+                Swal.fire({ icon: 'warning', title: 'Officer Required', text: 'Please select a Responsible Officer first.', confirmButtonColor: '#26523c' });
+                return;
+            }
+            if (officerSelect === "Other" && (!customOfficerName || customOfficerName.trim() === "")) {
+                Swal.fire({ icon: 'warning', title: 'Officer Name Required', text: 'Please type the custom officer name.', confirmButtonColor: '#26523c' });
+                return;
+            }
+
+            var selectedIds = [];
+            document.querySelectorAll(".row-select-cb:checked").forEach(function (cb) {
+                selectedIds.push(cb.getAttribute("data-id"));
+            });
+            if (selectedIds.length === 0) {
+                Swal.fire({ icon: 'info', title: 'No Rows Selected', text: 'Please select at least one Farmer ID or row using the checkboxes.', confirmButtonColor: '#26523c' });
+                return;
+            }
+
+            var batchId = (document.getElementById("customBatchIdInput").value || "").trim();
+            if (!batchId || batchId.indexOf("+") !== -1 || !/^\d+\/\d+\/GT[A-Za-z0-9/_-]*$/.test(batchId)) {
+                Swal.fire({ icon: 'warning', title: 'Invalid Batch ID', text: 'Please enter a Green Tea Batch ID matching the format 140/1/GT... (no + allowed).', confirmButtonColor: '#26523c' });
+                return;
+            }
+
+            var lotNumber = (document.getElementById("customLotNumberInput").value || "").trim();
+            if (lotNumber) {
+                var customMismatch = validateBatchLotMatchJS(batchId, lotNumber);
+                if (customMismatch) {
+                    Swal.fire({ icon: 'error', title: 'Batch / Lot Mismatch', text: customMismatch, confirmButtonColor: '#26523c' });
+                    return;
+                }
+            }
+            if (isDuplicateBatchJS(batchId)) {
+                Swal.fire({ icon: 'error', title: 'Duplicate Batch ID', text: 'Batch ID "' + batchId + '" has already been finalized.', confirmButtonColor: '#26523c' });
+                return;
+            }
+
+            document.getElementById("hiddenCustomBatchId").value = batchId;
+            document.getElementById("hiddenCustomLotNumber").value = lotNumber;
+            document.getElementById("hiddenCustomOfficerSelect").value = officerSelect;
+            document.getElementById("hiddenCustomOfficerName").value = customOfficerName;
+
+            var container = document.getElementById("hiddenSelectedRecordIds");
+            container.innerHTML = "";
+            selectedIds.forEach(function (id) {
+                var inp = document.createElement("input");
+                inp.type = "hidden";
+                inp.name = "selectedRecordIds";
+                inp.value = id;
+                container.appendChild(inp);
+            });
+
+            createCustomBtn.disabled = true;
+            createCustomBtn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Sending...';
+            document.getElementById("customBatchForm").submit();
+        });
     }
 
     window.addEventListener("DOMContentLoaded", resetFormState);

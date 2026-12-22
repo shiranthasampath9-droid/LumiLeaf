@@ -113,6 +113,9 @@ public class ProductionBatch {
     @Column(name = "op1")
     private Double op1 = 0.0;
 
+    @Column(name = "op")
+    private Double op = 0.0;
+
     @Column(name = "opa")
     private Double opa = 0.0;
 
@@ -254,6 +257,9 @@ public class ProductionBatch {
     // --- GRADE GETTERS/SETTERS ---
     public Double getOp1() { return op1; }
     public void setOp1(Double op1) { this.op1 = op1; }
+
+    public Double getOp() { return op; }
+    public void setOp(Double op) { this.op = op; }
 
     public Double getOpa() { return opa; }
     public void setOpa(Double opa) { this.opa = opa; }

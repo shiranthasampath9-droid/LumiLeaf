@@ -67,11 +67,36 @@
                 </div>
                 <div class="modal-body px-4">
                     <form th:action="@{/blending/buyers/add}" method="post" class="d-flex gap-2 mb-3">
-                        <input type="text" name="name" class="form-control rounded-3 border-0 shadow-sm" placeholder="e.g. A.B.C Perera" required>
+                        <input type="text" name="name" class="form-control rounded-3 border-0 shadow-sm" placeholder="e.g. A.B.C. Perera (Pvt) Ltd." required>
                         <button type="submit" class="btn btn-success rounded-pill px-3">Add</button>
                     </form>
-                    <ul class="list-group">
-                        <li class="list-group-item" th:each="b : ${buyers}" th:text="${b.name}"></li>
+                    <ul class="list-group" style="max-height: 320px; overflow-y: auto;">
+                        <li class="list-group-item" th:each="b : ${buyers}">
+                            <div class="d-flex justify-content-between align-items-center buyer-view-row">
+                                <span class="fw-medium" th:text="${b.name}">Buyer Name</span>
+                                <div class="d-flex gap-1">
+                                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2"
+                                            onclick="toggleBuyerEdit(this, true)" title="Edit buyer">
+                                        <i class="fas fa-pen"></i>
+                                    </button>
+                                    <form th:action="@{/blending/buyers/delete}" method="post" class="d-inline"
+                                          onsubmit="return confirm('Delete this buyer?');">
+                                        <input type="hidden" name="id" th:value="${b.id}">
+                                        <button type="submit" class="btn btn-sm btn-outline-danger rounded-pill px-2" title="Delete buyer">
+                                            <i class="fas fa-trash"></i>
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                            <form th:action="@{/blending/buyers/update}" method="post" class="d-none buyer-edit-form mt-1">
+                                <input type="hidden" name="id" th:value="${b.id}">
+                                <div class="input-group input-group-sm">
+                                    <input type="text" name="name" class="form-control" th:value="${b.name}" required>
+                                    <button type="submit" class="btn btn-success">Save</button>
+                                    <button type="button" class="btn btn-outline-secondary" onclick="toggleBuyerEdit(this, false)">Cancel</button>
+                                </div>
+                            </form>
+                        </li>
                     </ul>
                     <div th:if="${buyers == null or buyers.isEmpty()}" class="text-muted small">No buyers added yet.</div>
                 </div>
@@ -292,6 +317,9 @@
                                 <option value="BM">BM</option>
                                 <option value="BP">BP</option>
                                 <option value="REFUSE">REFUSE</option>
+                                <option value="GT BOPF">GT BOPF</option>
+                                <option value="GT OP">GT OP</option>
+                                <option value="GT OPA">GT OPA</option>
                             </select>
                         </div>
                         <div class="col-md-4">
@@ -619,13 +647,28 @@ function saveAndClose() {
         }
     }
 
+function toggleBuyerEdit(btn, editing) {
+    const li = btn.closest('li');
+    if (!li) return;
+    const viewRow = li.querySelector('.buyer-view-row');
+    const editForm = li.querySelector('.buyer-edit-form');
+    if (viewRow) viewRow.classList.toggle('d-none', editing);
+    if (editForm) {
+        editForm.classList.toggle('d-none', !editing);
+        if (editing) {
+            const input = editForm.querySelector('input[name="name"]');
+            if (input) input.focus();
+        }
+    }
+}
+
 function validateInvoiceAndBuyer() {
     const inv = document.getElementById('invoiceNumber') ? document.getElementById('invoiceNumber').value.trim() : '';
     const buyer = document.getElementById('buyerInfo') ? document.getElementById('buyerInfo').value.trim() : '';
-    const nameRegex = /^(?!\.)(?!.*\.\.)[A-Za-z\s.]+$/;
+    const nameRegex = /^[A-Za-z0-9\s.,()&'/-]+$/;
 
     if (buyer && !nameRegex.test(buyer)) {
-        Swal.fire({ icon: 'error', title: 'Invalid Buyer Name', text: 'Buyer name can only contain letters, spaces, and dots.', confirmButtonColor: '#409176' });
+        Swal.fire({ icon: 'error', title: 'Invalid Buyer Name', text: 'Buyer name contains unsupported characters.', confirmButtonColor: '#409176' });
         return false;
     }
 
@@ -692,7 +735,7 @@ function validateInvoiceNumberPresent() {
 
     const grade = gradeSel.value;
 
-    fetch(`/blending/data/${grade}?v=${Date.now()}`)
+    fetch(`/blending/data/${encodeURIComponent(grade)}?v=${Date.now()}`)
         .then(res => res.json())
         .then(data => {
             // ✅ FIX #4B: Populate Blending Number (Remnants) dropdown
